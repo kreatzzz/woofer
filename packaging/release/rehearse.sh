@@ -23,7 +23,9 @@ mkdir "$root/v$version"
 cp "$@" "$root/v$version/"
 bash "$here/checksums.sh" "$root/v$version" >/dev/null
 
-python="$(command -v python3 || command -v python)"
+# windows answers to python3 with a shortcut to its store.
+python=python3
+"$python" -c "" 2>/dev/null || python=python
 "$python" - "$root" "$version" <<'PY'
 import json, pathlib, sys
 
