@@ -5,13 +5,11 @@ description: The reproducible runbook for publishing Woofer builds and package-m
 
 # Release and packaging runbook
 
-State: **v0.5.0 is prepared and not yet tagged**. `Cargo.toml` says `0.5.0`
-and `CHANGELOG.md` holds its notes.
-
-**v0.4.0 was published with verified assets on Sep 5, 2026**.
-The Homebrew cask is live, the winget submission is open as
-`microsoft/winget-pkgs#429939`, and AUR is waiting for an authenticated
-maintainer SSH key.
+State: **v0.5.0 was published with verified assets on Dec 25, 2026**, and the
+Homebrew cask points at it. The winget submission for 0.4.0
+(`microsoft/winget-pkgs#429939`) was closed as stale with its contributor
+agreement unsigned, so 0.5.0 needs a new one. AUR is waiting for an
+authenticated maintainer SSH key.
 
 ## 0. Cut, verify, and publish a release
 
@@ -129,7 +127,7 @@ key that only Krish holds:
 Copies released before the check exists accept unsigned updates, so it only
 protects people from the version that adds it onwards.
 
-## 1. Homebrew tap (live for v0.4.0)
+## 1. Homebrew tap (live for v0.5.0)
 
 The cask lives at `kreatzzz/homebrew-tap/Casks/woofer.rb`; users install it
 with `brew install --cask kreatzzz/tap/woofer`. The setup steps below are kept
@@ -225,7 +223,7 @@ the verified x86_64 archive hash; the `-git` package deliberately uses
 `source=("$pkgname::git+$url.git")`, `pkgver()` from `git describe`,
 build with `cargo build --release --locked`, same `package()` installs.
 
-## 3. winget (v0.4.0 submission open)
+## 3. winget (0.4.0 submission closed as stale)
 
 The initial submission is
 [`microsoft/winget-pkgs#429939`](https://github.com/microsoft/winget-pkgs/pull/429939).

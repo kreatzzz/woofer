@@ -45,7 +45,7 @@ marketplace, and a UI direction the upstream maintainer does not want. Read
 | `plugins/*` | The SDK and official provider crates; reviewed Wasm is published separately in the catalog |
 | `docs/plugins.md` | The whole plugin design (ABI, arities, sandbox limits, marketplace) |
 | `docs/dev/decisions.md` | Every decision, dated |
-| `docs/dev/release-plan.md` | How the verified v0.4.0 assets become a public release, then Homebrew / AUR / winget entries |
+| `docs/dev/release-plan.md` | How verified assets become a public release, then Homebrew / AUR / winget entries |
 
 ## Commands
 
@@ -68,7 +68,7 @@ cd plugins/translate && cargo build --release --target wasm32-unknown-unknown
 # do not copy these artifacts into assets/; the app ships no plugin modules
 ```
 
-## The current state (2026-09-04)
+## The current state (2026-12-25)
 
 - `main` carries everything, now including the **un-bundling** (the app
   ships no plugins; Translate/Romanize are catalog installs) and the
@@ -80,9 +80,11 @@ cd plugins/translate && cargo build --release --target wasm32-unknown-unknown
   no lyrics plugin ships yet) and **`woofer://install` deep links**
   (registered by all three packages, resolved against
   usewoofer.com/registry.json, sha256-verified, confirm dialog before
-  anything installs). Version `0.4.0` was published on 2026-09-05 with
-  verified assets. The Homebrew cask is live and the winget submission is
-  open; AUR still needs an authenticated maintainer SSH key.
+  anything installs). Version `0.5.0` was published on 2026-12-25 with
+  verified assets: the rebuilt interface, updates from inside the app, and
+  upstream's engine work. The Homebrew cask is live; the winget submission
+  was closed as stale and needs a new one with the CLA signed; AUR still
+  needs an authenticated maintainer SSH key.
   `packaging/release/prepare-packages.sh` renders the package handoff files
   from the public assets and their verified `checksums.txt`.
 - The marketplace site (`kreatzzz/woofer-plugins`, static) is pushed and
@@ -127,7 +129,7 @@ cd plugins/translate && cargo build --release --target wasm32-unknown-unknown
 
 ## What is next (agreed order)
 
-1. Finish the package-manager rollout: merge the open winget submission and
+1. Finish the package-manager rollout: submit 0.5.0 to winget and
    publish the generated AUR package once an authenticated maintainer SSH key
    is available. Details are in `docs/dev/release-plan.md`.
 2. Vercel deploy + DNS for usewoofer.com (user side, ~5 min).

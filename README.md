@@ -95,8 +95,8 @@ lyrics, and plugins — and in this repository under [docs/](docs/).
 
 ## Install
 
-Woofer **v0.4.0 is published**. Installers, portable archives, and their
-checksums are on the [releases page](https://github.com/kreatzzz/woofer/releases/tag/v0.4.0).
+Woofer **v0.5.0 is published**. Installers, portable archives, and their
+checksums are on the [releases page](https://github.com/kreatzzz/woofer/releases/tag/v0.5.0).
 On macOS, `brew install --cask kreatzzz/tap/woofer` installs the same build.
 
 The macOS build is unsigned for now, so macOS blocks the first open:

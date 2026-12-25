@@ -5,9 +5,9 @@ description: Get Woofer for macOS, Windows, or Linux, with install instructions 
 
 # Download Woofer
 
-Woofer **v0.4.0 is published** with checksum-verified builds for Linux, macOS,
+Woofer **v0.5.0 is published** with checksum-verified builds for Linux, macOS,
 and Windows. Download the platform build from the
-[GitHub release](https://github.com/kreatzzz/woofer/releases/tag/v0.4.0), or
+[GitHub release](https://github.com/kreatzzz/woofer/releases/tag/v0.5.0), or
 install the macOS build through Homebrew:
 
 ```sh
@@ -41,11 +41,11 @@ same libraries and the pinned toolchain.
 
 ## What the release includes
 
-The v0.4.0 GitHub release carries:
+The v0.5.0 GitHub release carries:
 
 - a universal macOS DMG for Apple Silicon and Intel;
 - Windows installers and portable archives for x86_64 and ARM64;
-- Linux archives for x86_64 and ARM64;
+- Linux AppImages and archives for x86_64 and ARM64;
 - `checksums.txt` with a SHA-256 entry for every file.
 
 Use the accompanying `checksums.txt` to verify a manual download. The
@@ -74,7 +74,7 @@ one step to v0.5.0 is by hand.
 
 ### macOS
 
-The v0.4.0 DMG is unsigned. It asks you to approve Woofer once in **System
+The v0.5.0 DMG is unsigned. It asks you to approve Woofer once in **System
 Settings → Privacy & Security**; later launches work normally. A signed and
 notarized DMG skips that first-open warning when the release workflow's full
 Apple contract is configured.
