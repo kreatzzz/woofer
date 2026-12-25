@@ -2,11 +2,14 @@
 
 pub mod api;
 pub mod app;
+pub mod artist_overview;
 pub mod auth;
 pub mod backend;
 pub mod bidi;
 #[cfg(any(test, feature = "demo"))]
 pub mod demo;
+#[cfg(any(test, feature = "demo"))]
+mod demo_records;
 pub mod eq;
 pub mod images;
 pub mod limiter;

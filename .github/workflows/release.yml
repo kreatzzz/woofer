@@ -81,6 +81,9 @@ jobs:
             version="${cargo_version}-dev.${GITHUB_RUN_NUMBER}"
           fi
 
+          # a release without notes stops here, not after an hour of builds.
+          bash packaging/release/notes.sh "$version" >/dev/null
+
           source_date_epoch="$(git show -s --format=%ct "$GITHUB_SHA")"
           [[ "$source_date_epoch" =~ ^[0-9]+$ ]] || source_date_epoch=0
           prerelease=false
@@ -126,8 +129,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}
       - run: rustup target add ${{ matrix.target }}
       - name: Install GUI and AppImage dependencies
         run: |
@@ -216,8 +217,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}
       - run: rustup target add ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
         with:
@@ -293,6 +292,14 @@ jobs:
           if (-not $setup) { throw 'Inno Setup did not produce a setup executable' }
           & $signtool sign /fd SHA256 /f $pfx /p $env:WINDOWS_SIGNING_CERTIFICATE_PASSWORD /tr http://timestamp.entrust.net/TSS/AuthenticodeTS2022 /td SHA256 $setup.FullName
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      # installed copies update themselves by running this very file.
+      - name: Update an installed copy with the installer
+        if: matrix.target == 'x86_64-pc-windows-msvc'
+        shell: pwsh
+        run: |
+          $env:WOOFER_SETUP = (Get-ChildItem dist -Filter '*-setup.exe' | Select-Object -First 1).FullName
+          cargo test --locked --lib -- --ignored --exact --nocapture updates::install::tests::the_installer_updates_a_copy_that_is_running
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify Windows assets
         shell: pwsh
         run: |
@@ -309,7 +316,8 @@ jobs:
   macos:
     name: macOS universal
     needs: prepare
-    runs-on: macos-latest
+    # builds both architectures wherever it runs; arm64 machines are scarce.
+    runs-on: macos-15-intel
     timeout-minutes: 45
     env:
       SOURCE_DATE_EPOCH: ${{ needs.prepare.outputs.source_date_epoch }}
@@ -330,8 +338,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
       - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
         with:
@@ -468,6 +474,7 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v7
         with:
           name: release-assets
@@ -475,9 +482,12 @@ jobs:
       - name: Verify checksums before publishing
         working-directory: dist
         run: sha256sum -c checksums.txt
+      # the app shows these notes too, so they come from the changelog alone.
+      - name: Write the release notes
+        run: bash packaging/release/notes.sh '${{ needs.prepare.outputs.version }}' > "$RUNNER_TEMP/notes.md"
       - uses: softprops/action-gh-release@v2
         with:
           files: dist/*
           fail_on_unmatched_files: true
-          generate_release_notes: true
+          body_path: ${{ runner.temp }}/notes.md
           prerelease: ${{ needs.prepare.outputs.prerelease == 'true' }}

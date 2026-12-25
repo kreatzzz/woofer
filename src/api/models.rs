@@ -55,10 +55,6 @@ pub struct CursorPage<T> {
     #[serde(default = "Vec::new", deserialize_with = "skip_nulls")]
     pub items: Vec<T>,
     #[serde(default)]
-    pub total: Option<u32>,
-    #[serde(default)]
-    pub next: Option<String>,
-    #[serde(default)]
     pub cursors: Option<Cursors>,
 }
 
@@ -66,8 +62,6 @@ pub struct CursorPage<T> {
 pub struct Cursors {
     #[serde(default)]
     pub after: Option<String>,
-    #[serde(default)]
-    pub before: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
@@ -107,12 +101,6 @@ pub fn pick_image(images: &[Image], target: u32) -> Option<&str> {
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
-pub struct ExternalUrls {
-    #[serde(default)]
-    pub spotify: Option<String>,
-}
-
-#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 pub struct Followers {
     #[serde(default)]
     pub total: u64,
@@ -146,10 +134,6 @@ pub struct Artist {
     pub genres: Vec<String>,
     #[serde(default)]
     pub followers: Option<Followers>,
-    #[serde(default)]
-    pub popularity: Option<u8>,
-    #[serde(default)]
-    pub external_urls: ExternalUrls,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
@@ -176,15 +160,7 @@ pub struct Album {
     #[serde(default)]
     pub release_date: Option<String>,
     #[serde(default)]
-    pub label: Option<String>,
-    #[serde(default, deserialize_with = "null_default")]
-    pub genres: Vec<String>,
-    #[serde(default)]
-    pub popularity: Option<u8>,
-    #[serde(default)]
     pub tracks: Option<Page<Track>>,
-    #[serde(default)]
-    pub external_urls: ExternalUrls,
     #[serde(default, deserialize_with = "null_default")]
     pub copyrights: Vec<Copyright>,
 }
@@ -203,7 +179,7 @@ impl Album {
     pub fn year(&self) -> Option<&str> {
         self.release_date
             .as_deref()
-            .map(|date| &date[..date.len().min(4)])
+            .map(|date| date.get(..4).unwrap_or(date))
     }
 
     pub fn kind_label(&self) -> &'static str {
@@ -215,7 +191,7 @@ impl Album {
         {
             "single" => "Single",
             "compilation" => "Compilation",
-            "appears_on" => "Appears On",
+            "appears_on" => "Appears on",
             _ => "Album",
         }
     }
@@ -240,17 +216,9 @@ pub struct Track {
     #[serde(default)]
     pub album: Option<Album>,
     #[serde(default)]
-    pub track_number: Option<u32>,
-    #[serde(default)]
-    pub disc_number: Option<u32>,
-    #[serde(default)]
     pub is_local: bool,
     #[serde(default)]
     pub is_playable: Option<bool>,
-    #[serde(default)]
-    pub popularity: Option<u8>,
-    #[serde(default)]
-    pub external_urls: ExternalUrls,
 }
 
 impl Track {
@@ -310,8 +278,6 @@ pub struct Episode {
     pub resume_point: Option<ResumePoint>,
     #[serde(default)]
     pub show: Option<Show>,
-    #[serde(default)]
-    pub external_urls: ExternalUrls,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
@@ -337,8 +303,6 @@ pub struct Show {
     pub total_episodes: Option<u32>,
     #[serde(default)]
     pub episodes: Option<Page<Episode>>,
-    #[serde(default)]
-    pub external_urls: ExternalUrls,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
@@ -347,8 +311,6 @@ pub struct Owner {
     pub id: Option<String>,
     #[serde(default)]
     pub display_name: Option<String>,
-    #[serde(default)]
-    pub uri: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
@@ -384,16 +346,19 @@ pub struct Playlist {
     pub tracks: Option<TrackCount>,
     #[serde(default, rename = "items")]
     pub items_count: Option<TrackCount>,
-    #[serde(default)]
-    pub external_urls: ExternalUrls,
 }
 
 impl Playlist {
     pub fn track_total(&self) -> u32 {
+        self.track_count().unwrap_or(0)
+    }
+
+    /// How many rows Spotify says it holds, when it said so at all.
+    pub fn track_count(&self) -> Option<u32> {
         self.items_count
             .as_ref()
             .or(self.tracks.as_ref())
-            .map_or(0, |count| count.total)
+            .map(|count| count.total)
     }
 
     pub fn owner_name(&self) -> &str {
@@ -478,8 +443,6 @@ pub struct PlaylistItem {
     #[serde(default)]
     pub added_by: Option<UserRef>,
     #[serde(default)]
-    pub is_local: bool,
-    #[serde(default)]
     pub item: Option<PlayableItem>,
     #[serde(default)]
     pub track: Option<PlayableItem>,
@@ -507,22 +470,16 @@ pub struct SavedTrack {
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 pub struct SavedAlbum {
-    #[serde(default)]
-    pub added_at: Option<String>,
     pub album: Album,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 pub struct SavedShow {
-    #[serde(default)]
-    pub added_at: Option<String>,
     pub show: Show,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 pub struct SavedEpisode {
-    #[serde(default)]
-    pub added_at: Option<String>,
     pub episode: Episode,
 }
 
@@ -535,8 +492,6 @@ pub struct FollowedArtists {
 pub struct PlayHistory {
     pub track: Track,
     #[serde(default)]
-    pub played_at: Option<String>,
-    #[serde(default)]
     pub context: Option<Context>,
 }
 
@@ -545,9 +500,6 @@ pub struct Context {
     #[serde(default)]
     #[serde(deserialize_with = "null_default")]
     pub uri: String,
-    #[serde(default, rename = "type")]
-    #[serde(deserialize_with = "null_default")]
-    pub kind: String,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
@@ -563,8 +515,6 @@ pub struct Device {
     pub is_restricted: bool,
     #[serde(default)]
     pub volume_percent: Option<u8>,
-    #[serde(default)]
-    pub supports_volume: Option<bool>,
     #[serde(default, rename = "type")]
     #[serde(deserialize_with = "null_default")]
     pub kind: String,
@@ -589,15 +539,11 @@ pub struct PlaybackState {
     #[serde(default)]
     pub context: Option<Context>,
     #[serde(default)]
-    pub timestamp: u64,
-    #[serde(default)]
     pub progress_ms: Option<u32>,
     #[serde(default)]
     pub is_playing: bool,
     #[serde(default)]
     pub item: Option<PlayableItem>,
-    #[serde(default)]
-    pub currently_playing_type: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -660,10 +606,6 @@ pub struct User {
     pub images: Vec<Image>,
     #[serde(default)]
     pub product: Option<String>,
-    #[serde(default)]
-    pub country: Option<String>,
-    #[serde(default)]
-    pub uri: Option<String>,
 }
 
 impl User {
@@ -705,8 +647,6 @@ pub struct ApiErrorBody {
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 pub struct ApiErrorDetail {
     #[serde(default)]
-    pub status: u16,
-    #[serde(default)]
     #[serde(deserialize_with = "null_default")]
     pub message: String,
     #[serde(default)]
@@ -727,6 +667,21 @@ mod tests {
         assert_eq!(modern.items.len(), 1);
         assert_eq!(modern.items[0].playable().unwrap().name(), "Ep");
         assert!(!modern.items[0].playable().unwrap().is_track());
+    }
+
+    #[test]
+    fn an_albums_year_survives_a_malformed_date() {
+        let year = |date: &str| {
+            let album = Album {
+                release_date: Some(date.into()),
+                ..Album::default()
+            };
+            album.year().map(str::to_string)
+        };
+        assert_eq!(year("2024-03-15").as_deref(), Some("2024"));
+        assert_eq!(year("20").as_deref(), Some("20"));
+        // the fourth byte sits inside a character here, which used to panic.
+        assert_eq!(year("작년").as_deref(), Some("작년"));
     }
 
     #[test]

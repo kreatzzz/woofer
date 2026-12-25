@@ -1,14 +1,15 @@
-//! The left panel: navigation and Your Library.
+//! the library as a sheet beside the page, and where dragged songs land.
 
-use egui::{Align, CornerRadius, Frame, Layout, Margin, Rect, Sense, Vec2, pos2, vec2};
+use egui::{CornerRadius, Margin, Rect, Sense, Vec2, pos2, vec2};
 
 use crate::api::models::pick_image;
 use crate::app::App;
 use crate::model::{Action, Dialog, DragEntry, DragTrack, Loadable, Page};
 use crate::theme::{self, Icon, Palette};
 
-const DEFAULT_ROW_HEIGHT: f32 = 60.0;
-const COMPACT_ROW_HEIGHT: f32 = 32.0;
+const DEFAULT_ROW_HEIGHT: f32 = 58.0;
+const COMPACT_ROW_HEIGHT: f32 = 38.0;
+const COVER: f32 = 44.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 enum Filter {
@@ -33,74 +34,95 @@ struct Entry {
 
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
-    let top = 12 + theme::titlebar_inset(ui.ctx()) as i8;
+    let max_width = (ui.available_width() - 440.0).clamp(230.0, 440.0);
+    let ground = palette.window.blend(palette.surface);
+    let inset = Margin {
+        left: 10,
+        right: 3,
+        top: 10,
+        bottom: 6,
+    };
+    let mut frame = super::sheet(ui.ctx(), &palette, inset);
+    // the page beside it brings its own margin.
+    frame.outer_margin.right = 0;
     let panel = egui::Panel::left("sidebar")
         .resizable(true)
         .default_size(app.settings.sidebar_width)
-        .size_range(210.0..=440.0)
+        .size_range(230.0..=max_width)
         .show_separator_line(false)
-        .frame(Frame::new().fill(palette.panel).inner_margin(Margin {
-            left: 12,
-            right: 8,
-            top,
-            bottom: 8,
-        }));
+        .frame(frame.fill(ground));
     let response = panel.show(ui, |ui| {
-        contents(app, ui);
+        contents(app, ui, ground);
     });
     let width = response.response.rect.width();
-    if (width - app.settings.sidebar_width).abs() > 1.0 {
+    if (width - app.settings.sidebar_width.min(max_width)).abs() > 1.0 {
         app.settings.sidebar_width = width;
         app.actions.push(Action::SettingsChanged);
     }
 }
 
-fn nav_row(
-    ui: &mut egui::Ui,
-    palette: &Palette,
-    icon: Icon,
-    label: &str,
-    active: bool,
-) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::click());
-    if ui.is_rect_visible(rect) {
-        let color = if active || response.hovered() {
-            palette.text
-        } else {
-            palette.secondary
-        };
-        let icon_rect =
-            Rect::from_center_size(pos2(rect.left() + 22.0, rect.center().y), Vec2::splat(22.0));
-        icon.image(color, 22.0).paint_at(ui, icon_rect);
-        ui.painter().text(
-            pos2(rect.left() + 46.0, rect.center().y),
-            egui::Align2::LEFT_CENTER,
-            label,
-            theme::bold(15.0),
-            color,
+const KINDS: [(Filter, &str, Icon); 4] = [
+    (Filter::Playlists, "Playlists", Icon::ListMusic),
+    (Filter::Albums, "Albums", Icon::Disc),
+    (Filter::Artists, "Artists", Icon::User),
+    (Filter::Podcasts, "Podcasts", Icon::Mic),
+];
+
+/// The kinds of thing in the library, side by side. The chosen one opens to
+/// show its name and the others keep to their icons, so all four fit the
+/// narrowest sheet.
+fn kinds(ui: &mut egui::Ui, palette: &Palette, filter: &mut Filter) {
+    const HEIGHT: f32 = 38.0;
+    const CLOSED: f32 = 44.0;
+    const GAP: f32 = 4.0;
+    let width = ui.available_width() - super::SHEET_GUTTER;
+    let (row, _) = ui.allocate_exact_size(vec2(width, HEIGHT), Sense::hover());
+    let open = width - (CLOSED + GAP) * (KINDS.len() - 1) as f32;
+    let shares = KINDS.map(|(kind, ..)| {
+        let id = egui::Id::new(("library-kind-open", kind as u8));
+        ui.ctx().animate_bool_with_time(id, kind == *filter, 0.2)
+    });
+    let mut x = row.left();
+    for (index, (kind, label, icon)) in KINDS.into_iter().enumerate() {
+        let share = shares[index];
+        let cell = Rect::from_min_size(
+            pos2(x, row.top()),
+            vec2(egui::lerp(CLOSED..=open, share), HEIGHT),
         );
+        x = cell.right() + GAP;
+        let response = ui
+            .interact(cell, egui::Id::new(("library-kind", index)), Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        let ink = theme::chip(ui, palette, cell, &response, kind == *filter);
+        let font = theme::semibold(14.5);
+        let name = ui.painter().layout_no_wrap(label.into(), font, ink);
+        let words = (name.size().x + 8.0) * share;
+        let glyph = pos2(cell.center().x - words / 2.0, cell.center().y);
+        theme::paint_icon(
+            ui,
+            icon,
+            Rect::from_center_size(glyph, Vec2::splat(18.0)),
+            18.0,
+            ink,
+        );
+        if share > 0.0 {
+            let at = pos2(glyph.x + 17.0, cell.center().y - name.size().y / 2.0);
+            let ink = ink.gamma_multiply(share);
+            ui.painter()
+                .with_clip_rect(cell.intersect(ui.clip_rect()))
+                .galley_with_override_text_color(at, name, ink);
+        }
+        if response.clicked() {
+            *filter = kind;
+        }
+        if kind != *filter {
+            response.on_hover_text(label);
+        }
     }
-    response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-fn contents(app: &mut App, ui: &mut egui::Ui) {
+fn contents(app: &mut App, ui: &mut egui::Ui, ground: egui::Color32) {
     let palette = app.palette;
-    let page = app.page().clone();
-    ui.add_space(4.0);
-    if nav_row(ui, &palette, Icon::House, "Home", page == Page::Home).clicked() {
-        app.actions.push(Action::Open(Page::Home));
-    }
-    if nav_row(ui, &palette, Icon::Search, "Search", page == Page::Search).clicked() {
-        app.actions.push(Action::FocusSearch);
-    }
-    ui.add_space(10.0);
-    ui.painter().hline(
-        ui.max_rect().x_range().shrink(4.0),
-        ui.cursor().top(),
-        egui::Stroke::new(1.0, palette.outline),
-    );
-    ui.add_space(10.0);
-
     let filter_id = egui::Id::new("sidebar-filter");
     let mut filter = ui
         .data(|data| data.get_temp::<Filter>(filter_id))
@@ -111,75 +133,38 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
         .unwrap_or(false);
     let mut focus_search = false;
 
-    ui.horizontal(|ui| {
-        ui.add_space(6.0);
-        if theme::icon_button(
-            ui,
-            Icon::PanelLeft,
-            16.0,
-            palette.secondary,
-            palette.text,
-            super::keys::platform_shortcut("Hide sidebar (Ctrl+B)", "Hide sidebar (Cmd+B)"),
-        )
-        .clicked()
-        {
+    super::sheet_head(ui, &palette, "Library", |ui| {
+        let (rest, hover) = (palette.secondary, palette.text);
+        let shortcut = super::keys::platform_shortcut(
+            "Close the library (Ctrl+B)",
+            "Close the library (Cmd+B)",
+        );
+        if theme::icon_button(ui, Icon::X, 17.0, rest, hover, shortcut).clicked() {
             app.actions.push(Action::ToggleSidebar);
         }
-        ui.add_space(2.0);
-        theme::text(ui, "Your Library", theme::bold(15.0), palette.text);
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = 2.0;
-            // One item never deserved a menu: the plus creates directly.
-            if theme::icon_button(
-                ui,
-                Icon::Plus,
-                16.0,
-                palette.secondary,
-                palette.text,
-                "Create a playlist",
-            )
-            .clicked()
-            {
-                app.actions.push(Action::ShowDialog(Dialog::CreatePlaylist {
-                    name: String::new(),
-                    public: false,
-                    add_uris: Vec::new(),
-                }));
-            }
-            if theme::icon_button(
-                ui,
-                Icon::Search,
-                16.0,
-                palette.secondary,
-                palette.text,
-                "Search Your Library",
-            )
-            .clicked()
-            {
-                show_search = !show_search;
-                if show_search {
-                    focus_search = true;
-                } else {
-                    app.library.filter.clear();
-                }
-            }
-        });
-    });
-    ui.add_space(6.0);
-
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-        for (value, label) in [
-            (Filter::Playlists, "Playlists"),
-            (Filter::Albums, "Albums"),
-            (Filter::Artists, "Artists"),
-            (Filter::Podcasts, "Podcasts"),
-        ] {
-            if theme::soft_button(ui, &palette, None, label, filter == value).clicked() {
-                filter = value;
+        let new = theme::icon_button(ui, Icon::Plus, 18.0, rest, hover, "Create a playlist");
+        if new.clicked() {
+            app.actions.push(Action::ShowDialog(Dialog::CreatePlaylist {
+                name: String::new(),
+                public: false,
+                add_uris: Vec::new(),
+            }));
+        }
+        let ink = if show_search { palette.accent } else { rest };
+        let tip = "Search Your Library";
+        if theme::icon_button(ui, Icon::Search, 17.0, ink, hover, tip).clicked() {
+            show_search = !show_search;
+            if show_search {
+                focus_search = true;
+            } else {
+                app.library.filter.clear();
             }
         }
     });
+    ui.add_space(2.0);
+    kinds(ui, &palette, &mut filter);
+    ui.add_space(6.0);
+
     ui.data_mut(|data| {
         data.insert_temp(filter_id, filter);
         data.insert_temp(show_search_id, show_search);
@@ -192,14 +177,12 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
             egui::Id::new("sidebar-search"),
             &mut app.library.filter,
             "Search in Your Library",
-            ui.available_width() - 4.0,
+            ui.available_width() - super::SHEET_GUTTER,
         );
         if focus_search {
             response.request_focus();
         }
     }
-    ui.add_space(6.0);
-
     // Make sure the selected shelf is loading.
     match filter {
         Filter::Playlists => {}
@@ -233,8 +216,8 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
                     image: None,
                     name: "Liked Songs".into(),
                     subtitle: match app.library.liked.total {
-                        Some(total) => format!("Playlist • {total} songs"),
-                        None => "Playlist".into(),
+                        Some(total) => format!("{total} songs"),
+                        None => "Your collection".into(),
                     },
                     page: Page::LikedSongs,
                     uri: String::new(),
@@ -264,7 +247,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
                         entries.push(Entry {
                             image: pick_image(&playlist.images, 64).map(str::to_string),
                             name: playlist.name.clone(),
-                            subtitle: format!("Playlist • {}", playlist.owner_name()),
+                            subtitle: playlist.owner_name().to_string(),
                             page: Page::Playlist(playlist.id.clone()),
                             uri: playlist.uri.clone(),
                             round: false,
@@ -293,12 +276,8 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
                 entries.push(Entry {
                     image: pick_image(&album.images, 64).map(str::to_string),
                     name: album.name.clone(),
-                    subtitle: format!(
-                        "{} • {}",
-                        album.kind_label(),
-                        crate::api::models::join_names(
-                            album.artists.iter().map(|a| a.name.as_str())
-                        )
+                    subtitle: crate::api::models::join_names(
+                        album.artists.iter().map(|a| a.name.as_str()),
                     ),
                     page: Page::Album(album.id.clone()),
                     uri: album.uri.clone(),
@@ -346,7 +325,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
                 entries.push(Entry {
                     image: pick_image(&show.images, 64).map(str::to_string),
                     name: show.name.clone(),
-                    subtitle: format!("Podcast • {}", show.publisher),
+                    subtitle: show.publisher.clone(),
                     page: Page::Show(show.id.clone()),
                     uri: show.uri.clone(),
                     round: false,
@@ -416,27 +395,41 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
         DEFAULT_ROW_HEIGHT
     };
 
-    egui::ScrollArea::vertical()
+    let list = ui.available_rect_before_wrap();
+    let scroll = egui::ScrollArea::vertical()
         .id_salt("sidebar-list")
         .auto_shrink([false, false])
         .show(ui, |ui| {
+            ui.set_max_width(ui.available_width() - super::SHEET_GUTTER);
             if loading {
                 super::widgets::loading_row(ui, &palette);
             }
             if let Some(error) = &error {
-                super::widgets::error_row(ui, app, error, None);
+                let retry = match filter {
+                    Filter::Playlists => None,
+                    Filter::Albums => Some(Page::Albums),
+                    Filter::Artists => Some(Page::Artists),
+                    Filter::Podcasts => Some(Page::Podcasts),
+                };
+                super::widgets::error_row(ui, app, error, retry);
             }
             if entries.is_empty() && !loading && error.is_none() {
+                let words = if !needle.is_empty() {
+                    "No matches."
+                } else {
+                    match filter {
+                        Filter::Playlists => "Playlists you make or follow stand here.",
+                        Filter::Albums => "Albums you save stand here.",
+                        Filter::Artists => "Artists you follow stand here.",
+                        Filter::Podcasts => "Podcasts you follow stand here.",
+                    }
+                };
                 ui.add_space(12.0);
-                theme::subtle(
-                    ui,
-                    &palette,
-                    if needle.is_empty() {
-                        "Nothing here yet."
-                    } else {
-                        "No matches."
-                    },
-                );
+                // in line with the rows it stands in for.
+                ui.horizontal_wrapped(|ui| {
+                    ui.add_space(10.0);
+                    theme::subtle(ui, &palette, words);
+                });
             }
             // While something is in hand, find where it hangs up front:
             // neighbours shift before that row draws, so the spot cannot
@@ -512,25 +505,49 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
                 );
                 let rect = rect.translate(vec2(0.0, shift));
                 if ui.is_rect_visible(rect) {
-                    if active {
+                    let corner = CornerRadius::same(theme::RADIUS + 2);
+                    // Liked Songs is the one place with a print of its own,
+                    // and wears it here too.
+                    let house = palette;
+                    let palette = if entry.liked {
+                        house.toned(theme::SIGNATURE, theme::Depth::Raised)
+                    } else {
+                        house
+                    };
+                    if entry.liked {
+                        let tile = rect.shrink2(vec2(0.0, 2.0));
+                        ui.painter().rect_filled(tile, corner, palette.window);
+                        theme::paint_print(
+                            ui.painter(),
+                            tile.shrink(1.0),
+                            f32::from(theme::RADIUS + 1),
+                            super::widgets::LIKED_SONGS,
+                            palette.print_ink(),
+                            6.0,
+                            |x, _| x * 1.3 - 0.2,
+                        );
+                    }
+                    let hover = ui.ctx().animate_bool_with_time(
+                        response.id.with("hover"),
+                        response.hovered(),
+                        0.10,
+                    );
+                    if active && !entry.liked {
                         ui.painter()
-                            .rect_filled(rect, CornerRadius::same(6), palette.surface);
-                    } else if response.hovered() {
+                            .rect_filled(rect, corner, palette.surface_active);
+                    } else if hover > 0.0 && !entry.liked {
                         ui.painter().rect_filled(
                             rect,
-                            CornerRadius::same(6),
-                            palette.surface_hover.gamma_multiply(0.6),
+                            corner,
+                            palette.surface_hover.gamma_multiply(hover),
                         );
                     }
                     if drop_hover {
-                        ui.painter().rect_filled(
-                            rect,
-                            CornerRadius::same(6),
-                            palette.accent.gamma_multiply(0.18),
-                        );
+                        ui.painter()
+                            .rect_filled(rect, corner, palette.accent.gamma_multiply(0.18));
                         ui.painter().rect_stroke(
                             rect,
-                            CornerRadius::same(6),
+                            corner,
                             egui::Stroke::new(1.5, palette.accent),
                             egui::StrokeKind::Inside,
                         );
@@ -543,60 +560,69 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
                     if compact {
                         let text_left = rect.left() + 8.0;
                         let text_right = rect.right() - if playing || pinned { 28.0 } else { 8.0 };
-                        let painter = ui.painter().with_clip_rect(Rect::from_min_max(
-                            pos2(text_left, rect.top()),
-                            pos2(text_right, rect.bottom()),
-                        ));
+                        let painter = ui.painter().with_clip_rect(
+                            Rect::from_min_max(
+                                pos2(text_left, rect.top()),
+                                pos2(text_right, rect.bottom()),
+                            )
+                            .intersect(ui.clip_rect()),
+                        );
                         crate::bidi::paint_line(
                             &painter,
                             text_left,
                             text_right,
                             rect.center().y,
                             &entry.name,
-                            theme::medium(13.5),
+                            theme::semibold(14.5),
                             name_color,
                         );
                     } else {
                         let cover_rect = Rect::from_center_size(
-                            pos2(rect.left() + 8.0 + 22.0, rect.center().y),
-                            Vec2::splat(44.0),
+                            pos2(rect.left() + 7.0 + COVER / 2.0, rect.center().y),
+                            Vec2::splat(COVER),
                         );
+                        let round = if entry.round { COVER / 2.0 } else { 11.0 };
                         if entry.liked {
-                            liked_cover(ui, cover_rect, 6.0);
+                            theme::paint_icon(
+                                ui,
+                                Icon::HeartFilled,
+                                cover_rect,
+                                20.0,
+                                palette.accent,
+                            );
                         } else {
                             super::widgets::paint_cover(
                                 ui,
                                 &palette,
                                 entry.image.as_deref(),
                                 cover_rect,
-                                if entry.round { 22.0 } else { 6.0 },
+                                round,
                                 if entry.round { Icon::User } else { Icon::Music },
                             );
                         }
                         let text_left = cover_rect.right() + 12.0;
-                        let text_right = rect.right() - if playing || pinned { 28.0 } else { 8.0 };
-                        let painter = ui.painter().with_clip_rect(Rect::from_min_max(
-                            pos2(text_left, rect.top()),
-                            pos2(text_right, rect.bottom()),
-                        ));
-                        crate::bidi::paint_line(
-                            &painter,
-                            text_left,
-                            text_right,
-                            rect.center().y - 9.0,
-                            &entry.name,
-                            theme::medium(14.0),
-                            name_color,
+                        let text_right = rect.right() - if playing || pinned { 32.0 } else { 10.0 };
+                        let painter = ui.painter().with_clip_rect(
+                            Rect::from_min_max(
+                                pos2(text_left, rect.top()),
+                                pos2(text_right, rect.bottom()),
+                            )
+                            .intersect(ui.clip_rect()),
                         );
-                        crate::bidi::paint_line(
-                            &painter,
-                            text_left,
-                            text_right,
-                            rect.center().y + 10.0,
-                            &entry.subtitle,
-                            theme::regular(12.5),
-                            palette.secondary,
-                        );
+                        for (text, y, font, ink) in [
+                            (&entry.name, -9.5, theme::semibold(14.5), name_color),
+                            (
+                                &entry.subtitle,
+                                9.5,
+                                theme::regular(13.0),
+                                palette.secondary,
+                            ),
+                        ] {
+                            let y = rect.center().y + y;
+                            crate::bidi::paint_line(
+                                &painter, text_left, text_right, y, text, font, ink,
+                            );
+                        }
                         // Hovering the art offers to play right from here.
                         let can_play = !entry.uri.is_empty() || entry.liked;
                         let play_response = can_play.then(|| {
@@ -610,16 +636,16 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
                         if play_hover || (response.hovered() && can_play) {
                             ui.painter().rect_filled(
                                 cover_rect,
-                                CornerRadius::same(if entry.round { 22 } else { 6 }),
+                                CornerRadius::same(round as u8),
                                 egui::Color32::from_black_alpha(120),
                             );
                             Icon::PlayFilled
                                 .image(
-                                    if play_hover {
-                                        palette.accent
+                                    egui::Color32::WHITE.gamma_multiply(if play_hover {
+                                        1.0
                                     } else {
-                                        egui::Color32::WHITE
-                                    },
+                                        0.85
+                                    }),
                                     18.0,
                                 )
                                 .paint_at(
@@ -652,13 +678,12 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
                         }
                     }
                     if playing {
-                        let icon_rect = Rect::from_center_size(
+                        super::widgets::paint_equalizer(
+                            ui,
                             pos2(rect.right() - 16.0, rect.center().y),
-                            Vec2::splat(16.0),
+                            palette.accent,
+                            true,
                         );
-                        Icon::Volume2
-                            .image(palette.accent, 16.0)
-                            .paint_at(ui, icon_rect);
                     } else if pinned {
                         let icon_rect = Rect::from_center_size(
                             pos2(rect.right() - 16.0, rect.center().y),
@@ -670,11 +695,8 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
                     }
                     // Rows that cannot take the song step back a little.
                     if dragging_song && !droppable {
-                        ui.painter().rect_filled(
-                            rect,
-                            CornerRadius::same(6),
-                            palette.panel.gamma_multiply(0.5),
-                        );
+                        ui.painter()
+                            .rect_filled(rect, corner, palette.window.gamma_multiply(0.45));
                     }
                 }
                 if dragging_song
@@ -755,14 +777,10 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
                     egui::Popup::context_menu(&response)
                         .frame(super::widgets::menu_frame(&palette))
                         .show(|ui| {
-                            if super::widgets::menu_item(ui, &palette, Some(Icon::Play), "Play")
-                                && let Some(user) = &app.user
-                            {
-                                app.actions.push(Action::PlayContext {
-                                    uri: format!("spotify:user:{}:collection", user.id),
-                                    offset_uri: None,
-                                    offset_index: None,
-                                });
+                            if let Some(user) = &app.user {
+                                let uri = format!("spotify:user:{}:collection", user.id);
+                                let name = super::widgets::LIKED_SONGS;
+                                super::widgets::context_menu_items(ui, app, &uri, name, None);
                             }
                         });
                 }
@@ -790,7 +808,9 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
             if let Some(page) = more_page {
                 super::widgets::load_more_when_near_end(ui, app, page, true);
             }
+            ui.add_space(20.0);
         });
+    super::sheet_melt(ui, list, ground, scroll.state.offset.y, 32.0);
 }
 
 /// A dropped playlist row lands in one of two worlds. Inside the pinned
@@ -942,59 +962,4 @@ fn drop_row(
         app.settings.pinned_contexts = pinned;
         app.mark_settings_dirty();
     }
-}
-
-/// The purple-to-blue Liked Songs tile.
-pub fn liked_cover(ui: &egui::Ui, rect: Rect, radius: f32) {
-    let texture_id = egui::Id::new("liked-cover-gradient");
-    let texture = ui
-        .data(|data| data.get_temp::<egui::TextureHandle>(texture_id))
-        .unwrap_or_else(|| {
-            let size = 64;
-            let lerp = |a: u8, b: u8, t: f32| (a as f32 + (b as f32 - a as f32) * t) as u8;
-            let top_left = [0x45, 0x0a, 0xf5];
-            let top_right = [0x6a, 0x3a, 0xe8];
-            let bottom_left = [0x8e, 0x9f, 0xe5];
-            let bottom_right = [0xc4, 0xef, 0xd9];
-            let pixels = (0..size)
-                .flat_map(|y| {
-                    let y = y as f32 / (size - 1) as f32;
-                    (0..size).map(move |x| {
-                        let x = x as f32 / (size - 1) as f32;
-                        egui::Color32::from_rgb(
-                            lerp(
-                                lerp(top_left[0], top_right[0], x),
-                                lerp(bottom_left[0], bottom_right[0], x),
-                                y,
-                            ),
-                            lerp(
-                                lerp(top_left[1], top_right[1], x),
-                                lerp(bottom_left[1], bottom_right[1], x),
-                                y,
-                            ),
-                            lerp(
-                                lerp(top_left[2], top_right[2], x),
-                                lerp(bottom_left[2], bottom_right[2], x),
-                                y,
-                            ),
-                        )
-                    })
-                })
-                .collect();
-            let texture = ui.ctx().load_texture(
-                "liked-cover-gradient",
-                egui::ColorImage::new([size, size], pixels),
-                egui::TextureOptions::LINEAR,
-            );
-            ui.data_mut(|data| data.insert_temp(texture_id, texture.clone()));
-            texture
-        });
-    egui::Image::new(&texture)
-        .corner_radius(CornerRadius::same(radius.min(127.0) as u8))
-        .paint_at(ui, rect);
-    let size = rect.width() * 0.45;
-    let icon_rect = Rect::from_center_size(rect.center(), Vec2::splat(size));
-    Icon::HeartFilled
-        .image(egui::Color32::WHITE, size)
-        .paint_at(ui, icon_rect);
 }

@@ -107,7 +107,10 @@ pub enum ControlCommand {
 /// gives that up.
 pub struct Guard {
     #[cfg(target_os = "linux")]
-    _connection: Option<mpris_server::zbus::blocking::Connection>,
+    connection: Option<mpris_server::zbus::blocking::Connection>,
+    /// Tells the listener to let go of the port.
+    #[cfg(not(target_os = "linux"))]
+    closing: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// Filled by control clients, drained by the app every frame. On Linux
     /// the same requests arrive through MPRIS instead and this stays empty.
     commands: std::sync::Arc<std::sync::Mutex<Vec<ControlCommand>>>,
@@ -117,6 +120,25 @@ pub struct Guard {
     /// The Spotify Connect devices the app last saw, as one line of JSON,
     /// kept fresh the same way and for the same reason.
     devices: std::sync::Arc<std::sync::Mutex<String>>,
+}
+
+/// Given up on the spot rather than with the process: after an update the
+/// next version starts while this one is still there to look after it.
+impl Drop for Guard {
+    fn drop(&mut self) {
+        #[cfg(target_os = "linux")]
+        if let Some(connection) = &self.connection {
+            let _ = connection.release_name(INSTANCE_NAME);
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            use std::net::{Ipv4Addr, TcpStream};
+            self.closing
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+            // the listener is asleep until someone connects.
+            let _ = TcpStream::connect((Ipv4Addr::LOCALHOST, instance_port()));
+        }
+    }
 }
 
 impl Guard {
@@ -150,6 +172,17 @@ pub const NO_DEVICES: &str = "[]";
 #[cfg(not(target_os = "linux"))]
 const INSTANCE_PORT: u16 = 47_113;
 
+/// A rehearsed update has a port of its own, so it neither reaches the Woofer
+/// in daily use nor gives way to it.
+#[cfg(not(target_os = "linux"))]
+fn instance_port() -> u16 {
+    #[cfg(feature = "demo")]
+    if let Some(port) = crate::updates::install::rehearsal_port() {
+        return port.saturating_add(1);
+    }
+    INSTANCE_PORT
+}
+
 /// Every request and reply starts with this, so a foreign program that
 /// happens to hold the port is never mistaken for Woofer.
 #[cfg(not(target_os = "linux"))]
@@ -179,7 +212,7 @@ pub enum Reply {
 /// Sends one verb to the running instance and reads its reply.
 #[cfg(not(target_os = "linux"))]
 pub fn send(verb: &str) -> std::io::Result<Reply> {
-    send_to(INSTANCE_PORT, verb)
+    send_to(instance_port(), verb)
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -217,12 +250,13 @@ pub fn acquire(waker: &crate::backend::Waker) -> Outcome {
     use std::sync::{Arc, Mutex};
 
     let unguarded = || Guard {
+        closing: Default::default(),
         commands: Default::default(),
         now_playing: Arc::new(Mutex::new(NOTHING_PLAYING.to_owned())),
         devices: Arc::new(Mutex::new(NO_DEVICES.to_owned())),
     };
 
-    let listener = match TcpListener::bind((Ipv4Addr::LOCALHOST, INSTANCE_PORT)) {
+    let listener = match TcpListener::bind((Ipv4Addr::LOCALHOST, instance_port())) {
         Ok(listener) => listener,
         Err(_) => {
             // Someone holds the port. Ask them to show themselves, and only
@@ -231,7 +265,10 @@ pub fn acquire(waker: &crate::backend::Waker) -> Outcome {
             if answered {
                 return Outcome::Surfaced;
             }
-            log::warn!("port {INSTANCE_PORT} is busy but not with Woofer; running unguarded");
+            eprintln!(
+                "port {} is busy but not with Woofer; running unguarded",
+                instance_port()
+            );
             return Outcome::Only(unguarded());
         }
     };
@@ -240,12 +277,22 @@ pub fn acquire(waker: &crate::backend::Waker) -> Outcome {
     let commands = Arc::clone(&guard.commands);
     let now_playing = Arc::clone(&guard.now_playing);
     let devices = Arc::clone(&guard.devices);
+    let closing = Arc::clone(&guard.closing);
     let waker = waker.clone();
     let spawned = std::thread::Builder::new()
         .name("woofer-instance".to_owned())
-        .spawn(move || serve(listener, &commands, &now_playing, &devices, &waker));
+        .spawn(move || {
+            serve(
+                listener,
+                &closing,
+                &commands,
+                &now_playing,
+                &devices,
+                &waker,
+            )
+        });
     if let Err(error) = spawned {
-        log::warn!("cannot listen for other launches: {error}");
+        eprintln!("cannot listen for other launches: {error}");
     }
     Outcome::Only(guard)
 }
@@ -255,6 +302,7 @@ pub fn acquire(waker: &crate::backend::Waker) -> Outcome {
 #[cfg(not(target_os = "linux"))]
 fn serve(
     listener: std::net::TcpListener,
+    closing: &std::sync::atomic::AtomicBool,
     commands: &std::sync::Mutex<Vec<ControlCommand>>,
     now_playing: &std::sync::Mutex<String>,
     devices: &std::sync::Mutex<String>,
@@ -272,6 +320,9 @@ fn serve(
     };
 
     for mut stream in listener.incoming().flatten() {
+        if closing.load(std::sync::atomic::Ordering::Relaxed) {
+            return;
+        }
         let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
         let Some(line) = read_line(&mut stream) else {
             continue;
@@ -431,7 +482,7 @@ pub fn acquire(_waker: &crate::backend::Waker) -> Outcome {
     use mpris_server::zbus::fdo::{RequestNameFlags, RequestNameReply};
 
     let guard = |connection: Option<Connection>| Guard {
-        _connection: connection,
+        connection,
         commands: Default::default(),
         now_playing: std::sync::Arc::new(std::sync::Mutex::new(NOTHING_PLAYING.to_owned())),
         devices: std::sync::Arc::new(std::sync::Mutex::new(NO_DEVICES.to_owned())),
@@ -638,12 +689,23 @@ mod tests {
         let devices = Arc::new(Mutex::new(
             r#"[{"id":"abc","name":"Kitchen","kind":"Speaker","active":true}]"#.to_owned(),
         ));
+        let closing = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let served = {
+            let closing = Arc::clone(&closing);
             let commands = Arc::clone(&commands);
             let now_playing = Arc::clone(&now_playing);
             let devices = Arc::clone(&devices);
             let waker = crate::backend::Waker::default();
-            std::thread::spawn(move || serve(listener, &commands, &now_playing, &devices, &waker))
+            std::thread::spawn(move || {
+                serve(
+                    listener,
+                    &closing,
+                    &commands,
+                    &now_playing,
+                    &devices,
+                    &waker,
+                )
+            })
         };
 
         // #when
@@ -681,6 +743,10 @@ mod tests {
             ]
         );
 
-        drop(served);
+        // Asked to close, it lets go of the port for the next version.
+        closing.store(true, std::sync::atomic::Ordering::Relaxed);
+        let _ = std::net::TcpStream::connect((Ipv4Addr::LOCALHOST, port));
+        served.join().expect("the listener ends");
+        assert!(send_to(port, "show").is_err());
     }
 }

@@ -56,6 +56,9 @@ pub struct ProviderChains {
     pub lyrics: Vec<String>,
     pub translate: Vec<String>,
     pub romanize: Vec<String>,
+    // bind settings to reviewed bytes so a replacement cannot inherit secrets.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub options: std::collections::BTreeMap<String, crate::plugins::Options>,
 }
 
 impl ProviderChains {
@@ -106,11 +109,16 @@ pub struct Settings {
     pub audio_cache: bool,
     pub audio_cache_mb: u64,
     pub theme: ThemeChoice,
-    /// Tint the interface with the colour of the playing album's art.
+    /// Tint the window and its controls with the playing cover's colour.
+    /// Saved under a new name: the old switch, off by default, asked about
+    /// a different design.
+    #[serde(rename = "colour_from_art")]
     pub accent_from_art: bool,
     /// Last local volume, 0..=65535.
     pub volume: u16,
-    /// Whether the library sidebar is visible.
+    /// Whether the library stands open beside the page. It has a page of its
+    /// own now, so it starts closed, whatever the old sidebar was set to.
+    #[serde(rename = "library_open")]
     pub sidebar_visible: bool,
     /// Use compact single-line rows without cover art in the sidebar.
     pub sidebar_compact: bool,
@@ -120,7 +128,6 @@ pub struct Settings {
     /// Use compact single-line rows without cover art in track lists.
     pub tracklist_compact: bool,
     pub search_history: Vec<String>,
-    pub show_shortcut_hints: bool,
     /// An optional personal Spotify Web API application id. The shared
     /// application remains active for coverage when this is present.
     pub web_client_id: Option<String>,
@@ -200,14 +207,13 @@ impl Default for Settings {
             theme: ThemeChoice::Dark,
             accent_from_art: true,
             volume: (u16::MAX as u32 * 70 / 100) as u16,
-            sidebar_visible: true,
+            sidebar_visible: false,
             sidebar_compact: false,
-            sidebar_width: 250.0,
+            sidebar_width: 296.0,
             lyrics_width: 360.0,
             queue_width: 360.0,
             tracklist_compact: false,
             search_history: Vec::new(),
-            show_shortcut_hints: true,
             web_client_id: None,
             playback_authorized: false,
             keep_playing_in_background: true,
@@ -246,10 +252,11 @@ fn default_buffer_ms() -> u32 {
 impl Settings {
     pub fn load(path: &Path) -> Self {
         match std::fs::read_to_string(path) {
-            Ok(text) => serde_json::from_str(&text).unwrap_or_else(|error| {
-                log::warn!("settings at {} are unreadable: {error}", path.display());
-                Self::default()
-            }),
+            Ok(text) => serde_json::from_str(text.strip_prefix('\u{feff}').unwrap_or(&text))
+                .unwrap_or_else(|error| {
+                    log::warn!("settings at {} are unreadable: {error}", path.display());
+                    Self::default()
+                }),
             Err(_) => Self::default(),
         }
     }
@@ -348,12 +355,36 @@ pub fn language_label(code: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
-    use super::Settings;
+    use super::{SessionState, Settings};
 
     #[test]
-    fn older_settings_keep_the_sidebar_visible() {
-        let settings: Settings = serde_json::from_str("{}").unwrap();
+    fn the_repeat_mode_round_trips_and_defaults_to_off() {
+        use crate::player::RepeatMode;
+        let state = SessionState {
+            repeat: RepeatMode::Track.api_name().into(),
+            ..SessionState::default()
+        };
+        let json = serde_json::to_string(&state).unwrap();
+        let read = serde_json::from_str::<SessionState>(&json).unwrap();
+        assert_eq!(RepeatMode::from_api(&read.repeat), RepeatMode::Track);
+        let old: SessionState = serde_json::from_str(r#"{"last_page":"home"}"#).unwrap();
+        assert_eq!(RepeatMode::from_api(&old.repeat), RepeatMode::Off);
+    }
+
+    #[test]
+    fn settings_saved_with_a_byte_order_mark_keep_their_preferences() {
+        let path = std::env::temp_dir().join(format!("woofer-bom-{}.json", std::process::id()));
+        std::fs::write(&path, "\u{feff}{\"volume\":12345,\"library_open\":true}").unwrap();
+        let settings = Settings::load(&path);
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(settings.volume, 12345);
         assert!(settings.sidebar_visible);
+    }
+
+    #[test]
+    fn older_settings_start_with_the_library_closed() {
+        let settings: Settings = serde_json::from_str(r#"{"sidebar_visible": true}"#).unwrap();
+        assert!(!settings.sidebar_visible);
     }
 
     #[test]
@@ -399,14 +430,14 @@ mod tests {
     }
 
     #[test]
-    fn hidden_sidebar_round_trips() {
+    fn an_open_library_round_trips() {
         let settings = Settings {
-            sidebar_visible: false,
+            sidebar_visible: true,
             ..Settings::default()
         };
         let json = serde_json::to_string(&settings).unwrap();
         let restored: Settings = serde_json::from_str(&json).unwrap();
-        assert!(!restored.sidebar_visible);
+        assert!(restored.sidebar_visible);
     }
 
     #[test]
@@ -433,6 +464,7 @@ mod tests {
                 lyrics: vec!["acme-lyrics".into()],
                 translate: vec!["deepl".into(), "translate".into()],
                 romanize: Vec::new(),
+                ..Default::default()
             },
             ..Settings::default()
         };
@@ -450,6 +482,14 @@ mod tests {
         assert_eq!(settings.provider_chains, super::ProviderChains::default());
         assert_eq!(settings.zoom, 1.2);
     }
+
+    #[test]
+    fn fresh_settings_keep_every_plugin_opt_in() {
+        let settings = Settings::default();
+        assert_eq!(settings.provider_chains, super::ProviderChains::default());
+        assert!(!settings.lyrics_show_translation);
+        assert!(!settings.lyrics_romanize);
+    }
 }
 
 /// Restorable UI session: what was open when the app last closed.
@@ -465,12 +505,18 @@ pub struct SessionState {
     pub last_position_ms: u32,
     /// Whether the listener had shuffle on, a mode that outlives contexts.
     pub shuffle_on: bool,
+    /// Local repeat mode ("off", "context" or "track") saved across
+    /// restarts. Sessions saved before it existed read as off.
+    pub repeat: String,
     /// Each table's chosen sort, by encoded page, restored at start.
     pub sorts: Vec<(String, crate::model::TableSort)>,
     /// Last window inner size, to restore on next launch.
     pub window_size: Option<[f32; 2]>,
     /// Last window outer position, to restore on next launch.
     pub window_pos: Option<[f32; 2]>,
+    /// Whether the window was maximised; the size and position above are
+    /// the ones it goes back to.
+    pub window_maximized: bool,
     /// Whether the queue panel was open.
     pub queue_open: Option<bool>,
     /// Last outer position of the Winamp window.
@@ -490,7 +536,14 @@ impl SessionState {
             let _ = std::fs::create_dir_all(parent);
         }
         if let Ok(text) = serde_json::to_string(self) {
-            let _ = std::fs::write(path, text);
+            // written aside and moved into place, so a crash mid-write cannot
+            // leave half a file and lose the recent searches and resume point.
+            let temporary = path.with_extension("json.tmp");
+            let written =
+                std::fs::write(&temporary, text).and_then(|()| std::fs::rename(&temporary, path));
+            if let Err(error) = written {
+                log::warn!("unable to save the session to {}: {error}", path.display());
+            }
         }
     }
 }

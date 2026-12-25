@@ -107,7 +107,7 @@ export default defineConfig({
     nav: [
       { text: 'Guide', link: '/guide' },
       { text: 'Download', link: '/download' },
-      { text: 'Plugins', link: '/plugins' },
+      { text: 'Plugins', link: 'https://www.usewoofer.com/catalog' },
       { text: 'Reference', link: '/settings-and-files' },
     ],
     sidebar: {
@@ -128,6 +128,7 @@ export default defineConfig({
           items: [
             { text: 'How it connects', link: '/how-it-connects' },
             { text: 'Settings & files', link: '/settings-and-files' },
+            { text: 'Boring Notch on macOS', link: '/boring-notch' },
             { text: 'Plugin system', link: '/plugins' },
           ],
         },

@@ -10,9 +10,23 @@ use crate::model::{Action, Dialog, DragEntry, DragTrack, Page, RowContext};
 use crate::theme::{self, Icon, Palette};
 use crate::util;
 
-pub const CARD_WIDTH: f32 = 172.0;
-pub const CARD_GAP: f32 = 14.0;
-pub const PAGE_PADDING: f32 = 24.0;
+// fit whole covers between the page margins at any panel width.
+fn card_width(width: f32) -> f32 {
+    let columns = ((width + CARD_GAP) / 216.0).round().max(2.0);
+    ((width + CARD_GAP) / columns - CARD_GAP).floor().max(1.0)
+}
+/// What a sleeve adds under its square of artwork, for two lines of type.
+const SLEEVE_FOOT: f32 = 58.0;
+pub const CARD_GAP: f32 = 16.0;
+pub const PAGE_PADDING: f32 = 40.0;
+/// The margin at a page's sides.
+pub fn page_side(width: f32) -> f32 {
+    if width < 560.0 { 20.0 } else { PAGE_PADDING }
+}
+/// Every section on a page is named at one size, the way a shelf is.
+pub const SECTION_SIZE: f32 = 22.0;
+/// Type set straight on a photograph is white in either theme.
+pub const ON_ART: Color32 = Color32::from_rgb(0xf7, 0xf7, 0xf9);
 
 /// Draws an image (or a placeholder) in a square.
 pub fn cover(
@@ -26,6 +40,20 @@ pub fn cover(
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
     paint_cover(ui, palette, url, rect, radius, fallback);
     rect
+}
+
+/// The texture behind a uri, once it has loaded.
+pub fn texture(ui: &Ui, uri: &str, size: Vec2) -> Option<egui::load::SizedTexture> {
+    let image = egui::Image::new(uri).show_loading_spinner(false);
+    match image.load_for_size(ui.ctx(), size) {
+        Ok(egui::load::TexturePoll::Ready { texture }) => {
+            // egui keeps the texture and never asks for the file again, so say
+            // that the cover is still on screen, or it would be let go.
+            let _ = ui.ctx().try_load_bytes(uri);
+            Some(texture)
+        }
+        _ => None,
+    }
 }
 
 pub fn paint_cover(
@@ -42,13 +70,9 @@ pub fn paint_cover(
     let corner = CornerRadius::same(radius.min(127.0) as u8);
     let painter = ui.painter();
     let loaded = url.is_some_and(|url| {
-        let image = egui::Image::new(url).show_loading_spinner(false);
-        let Ok(egui::load::TexturePoll::Ready { texture }) =
-            image.load_for_size(ui.ctx(), rect.size())
-        else {
+        let Some(texture) = texture(ui, url, rect.size()) else {
             return false;
         };
-
         let image_aspect = texture.size.x / texture.size.y;
         let rect_aspect = rect.width() / rect.height();
         let uv = if image_aspect > rect_aspect {
@@ -77,37 +101,119 @@ pub fn paint_cover(
         } else {
             painter.rect_filled(rect, corner, fill);
         }
-        let icon_size = (rect.width() * 0.42).clamp(12.0, 64.0);
+        let icon_size = (rect.width() * 0.38).clamp(12.0, 64.0);
         theme::paint_icon(ui, fallback, rect, icon_size, palette.dim);
     }
+    // a hair of light along the edge keeps a dark cover off a dark room.
+    let outline = if palette.dark {
+        Color32::from_white_alpha(20)
+    } else {
+        Color32::from_black_alpha(18)
+    };
+    painter.rect_stroke(
+        rect,
+        corner,
+        Stroke::new(1.0, outline),
+        egui::StrokeKind::Inside,
+    );
 }
 
-/// A soft drop shadow under a cover or card.
+/// The deep, soft shadow a large cover casts on the room.
 pub fn paint_shadow(ui: &Ui, palette: &Palette, rect: Rect, radius: f32) {
-    if !palette.dark {
-        return;
-    }
     let shadow = egui::epaint::Shadow {
-        offset: [0, 10],
-        blur: 28,
+        offset: [0, 5],
+        blur: 15,
         spread: 0,
-        color: Color32::from_black_alpha(120),
+        color: Color32::from_black_alpha(if palette.dark { 65 } else { 28 }),
     };
     ui.painter()
-        .add(shadow.as_shape(rect, CornerRadius::same(radius as u8)));
+        .add(shadow.as_shape(rect, CornerRadius::same(radius.min(127.0) as u8)));
 }
 
-/// Fills `rect` with a vertical gradient from `top` to `bottom`.
-pub fn paint_vertical_gradient(ui: &Ui, rect: Rect, top: Color32, bottom: Color32) {
-    let mut mesh = egui::Mesh::default();
-    mesh.colored_vertex(rect.left_top(), top);
-    mesh.colored_vertex(rect.right_top(), top);
-    mesh.colored_vertex(rect.right_bottom(), bottom);
-    mesh.colored_vertex(rect.left_bottom(), bottom);
-    mesh.add_triangle(0, 1, 2);
-    mesh.add_triangle(0, 2, 3);
-    ui.painter().add(egui::Shape::mesh(mesh));
+/// how far artwork runs past its frame at rest. plenty of sleeves are scanned
+/// with a printed border, which would draw a line along the card's edge.
+const ART_BLEED: f32 = 1.05;
+
+/// Paints artwork to cover `rect`, drawn `zoom` times larger than it rests
+/// at. Answers whether there was any to paint yet.
+pub fn paint_art(ui: &Ui, url: Option<&str>, rect: Rect, corner: CornerRadius, zoom: f32) -> bool {
+    let Some(texture) = url.and_then(|url| texture(ui, url, rect.size())) else {
+        return false;
+    };
+    let (source, frame) = (texture.size.x / texture.size.y, rect.aspect_ratio());
+    let kept = if source > frame {
+        vec2(frame / source, 1.0)
+    } else {
+        vec2(1.0, source / frame)
+    };
+    egui::Image::new(texture)
+        .uv(Rect::from_center_size(
+            pos2(0.5, 0.5),
+            kept / (zoom * ART_BLEED),
+        ))
+        .corner_radius(corner)
+        .paint_at(ui, rect);
+    true
 }
+
+#[derive(Clone, Copy)]
+pub enum Melt {
+    Down,
+    Right,
+    Left,
+    /// from solid at the top to nothing, for the edge a list scrolls under.
+    Up,
+}
+
+/// Dissolves whatever is under `rect` into `ground`. The curve eases at
+/// both ends, so artwork has no edge where it meets its page.
+pub fn paint_melt(painter: &egui::Painter, rect: Rect, ground: Color32, melt: Melt) {
+    const STEPS: u32 = 16;
+    let mut mesh = egui::Mesh::default();
+    for step in 0..=STEPS {
+        let t = step as f32 / STEPS as f32;
+        let eased = t * t * (3.0 - 2.0 * t);
+        let (a, b, strength) = match melt {
+            Melt::Right | Melt::Left => {
+                let x = egui::lerp(rect.x_range(), t);
+                let strength = if matches!(melt, Melt::Left) {
+                    1.0 - eased
+                } else {
+                    eased
+                };
+                (pos2(x, rect.top()), pos2(x, rect.bottom()), strength)
+            }
+            Melt::Down | Melt::Up => {
+                let y = egui::lerp(rect.y_range(), t);
+                let strength = if matches!(melt, Melt::Up) {
+                    1.0 - eased
+                } else {
+                    eased
+                };
+                (pos2(rect.left(), y), pos2(rect.right(), y), strength)
+            }
+        };
+        mesh.colored_vertex(a, ground.gamma_multiply(strength));
+        mesh.colored_vertex(b, ground.gamma_multiply(strength));
+        if step > 0 {
+            let i = step * 2;
+            mesh.add_triangle(i - 2, i - 1, i);
+            mesh.add_triangle(i - 1, i + 1, i);
+        }
+    }
+    painter.add(egui::Shape::mesh(mesh));
+}
+
+/// The colour a thing is set in: its artwork's, or one its name picks.
+/// Liked Songs keeps the green of the sign-in poster.
+pub fn hue_of(app: &mut App, image: Option<&str>, name: &str) -> Color32 {
+    match image {
+        Some(url) => app.art_hue(url),
+        None if name == LIKED_SONGS => theme::SIGNATURE,
+        None => theme::field_for(name),
+    }
+}
+pub const LIKED_SONGS: &str = "Liked Songs";
 
 /// Lays out only the rows that intersect the visible area of the enclosing
 /// scroll view. Every row must occupy exactly `row_height`.
@@ -163,9 +269,27 @@ pub fn menu_item_enabled(
     label: &str,
     enabled: bool,
 ) -> bool {
+    let response = menu_row(ui, palette, icon, label, enabled);
+    let clicked = enabled && response.clicked();
+    if clicked {
+        ui.close();
+    }
+    if enabled {
+        response.on_hover_cursor(egui::CursorIcon::PointingHand);
+    }
+    clicked
+}
+
+fn menu_row(
+    ui: &mut Ui,
+    palette: &Palette,
+    icon: Option<Icon>,
+    label: &str,
+    enabled: bool,
+) -> egui::Response {
     let width = ui.available_width();
     let (rect, response) = ui.allocate_exact_size(
-        vec2(width, 28.0),
+        vec2(width, 34.0),
         if enabled {
             Sense::click()
         } else {
@@ -175,7 +299,7 @@ pub fn menu_item_enabled(
     if ui.is_rect_visible(rect) {
         if response.hovered() && enabled {
             ui.painter()
-                .rect_filled(rect, CornerRadius::same(6), palette.surface_hover);
+                .rect_filled(rect, CornerRadius::same(12), palette.surface_hover);
         }
         let color = if enabled { palette.text } else { palette.dim };
         let mut x = rect.left() + 10.0;
@@ -211,14 +335,26 @@ pub fn menu_item_enabled(
         ui.painter()
             .galley(crate::bidi::galley_pos(text_rect, &galley), galley, color);
     }
-    let clicked = enabled && response.clicked();
-    if clicked {
-        ui.close();
-    }
-    if enabled {
-        response.on_hover_cursor(egui::CursorIcon::PointingHand);
-    }
-    clicked
+    response
+}
+
+/// An entry that opens a menu of its own beside this one.
+pub fn submenu(
+    ui: &mut Ui,
+    palette: &Palette,
+    icon: Icon,
+    label: &str,
+    contents: impl FnOnce(&mut Ui),
+) {
+    let response = menu_row(ui, palette, Some(icon), label, true);
+    let arrow = Rect::from_center_size(
+        pos2(response.rect.right() - 14.0, response.rect.center().y),
+        Vec2::splat(14.0),
+    );
+    theme::paint_icon(ui, Icon::ChevronRight, arrow, 13.0, palette.secondary);
+    // egui frames it from the style, so the style takes this menu's colour.
+    ui.visuals_mut().window_fill = palette.overlay;
+    egui::containers::menu::SubMenu::new().show(ui, &response, contents);
 }
 
 pub fn menu_separator(ui: &mut Ui, palette: &Palette) {
@@ -226,7 +362,7 @@ pub fn menu_separator(ui: &mut Ui, palette: &Palette) {
     ui.painter().hline(
         rect.x_range().shrink(6.0),
         rect.center().y,
-        Stroke::new(1.0, palette.outline),
+        Stroke::new(1.0, palette.hairline()),
     );
 }
 
@@ -234,12 +370,12 @@ pub fn menu_separator(ui: &mut Ui, palette: &Palette) {
 pub fn menu_frame(palette: &Palette) -> egui::Frame {
     egui::Frame::new()
         .fill(palette.overlay)
-        .stroke(Stroke::new(1.0, palette.outline))
-        .corner_radius(CornerRadius::same(theme::RADIUS))
+        .stroke(Stroke::new(1.0, palette.rim()))
+        .corner_radius(CornerRadius::same(18))
         .inner_margin(egui::Margin::same(6))
         .shadow(egui::epaint::Shadow {
-            offset: [0, 6],
-            blur: 20,
+            offset: [0, 12],
+            blur: 34,
             spread: 0,
             color: palette.shadow,
         })
@@ -275,7 +411,7 @@ pub fn item_menu(
             app.actions.push(Action::ToggleSaved(uri.clone()));
         }
         let playlists = app.editable_playlists();
-        ui.menu_button("Add to playlist", |ui| {
+        submenu(ui, &palette, Icon::ListMusic, "Add to playlist", |ui| {
             ui.set_min_width(220.0);
             ui.set_max_width(300.0);
             if menu_item(ui, &palette, Some(Icon::Plus), "New playlist") {
@@ -302,15 +438,35 @@ pub fn item_menu(
                     }
                 });
         });
-    } else if menu_item(ui, &palette, Some(Icon::Bookmark), "Save episode") {
-        app.actions.push(Action::ToggleSaved(uri.clone()));
+    } else {
+        let saved = app.is_saved(&uri).unwrap_or(false);
+        let text = if saved {
+            "Remove from saved episodes"
+        } else {
+            "Save episode"
+        };
+        if menu_item(ui, &palette, Some(Icon::Bookmark), text) {
+            app.actions.push(Action::ToggleSaved(uri.clone()));
+        }
     }
-    if let Some(RowContext::Context {
-        editable_playlist: Some((playlist_id, _)),
-        ..
-    }) = context
-    {
-        if let Some(index) = index {
+    let editable = match context {
+        Some(
+            RowContext::Context {
+                editable_playlist, ..
+            }
+            | RowContext::View {
+                editable_playlist, ..
+            },
+        ) => editable_playlist.as_ref(),
+        _ => None,
+    };
+    if let Some(playlist_id) = editable {
+        // only the playlist's own order has rows that can trade places.
+        if let Some(index) = index.filter(|_| matches!(context, Some(RowContext::Context { .. }))) {
+            let last = app
+                .playlist_pages
+                .get(playlist_id)
+                .is_some_and(|page| index + 1 >= page.items.items.len());
             if index > 0 && menu_item(ui, &palette, Some(Icon::ChevronUp), "Move up") {
                 app.actions.push(Action::MoveInPlaylist {
                     playlist_id: playlist_id.clone(),
@@ -318,7 +474,7 @@ pub fn item_menu(
                     to: index as u32 - 1,
                 });
             }
-            if menu_item(ui, &palette, Some(Icon::ChevronDown), "Move down") {
+            if !last && menu_item(ui, &palette, Some(Icon::ChevronDown), "Move down") {
                 app.actions.push(Action::MoveInPlaylist {
                     playlist_id: playlist_id.clone(),
                     from: index as u32,
@@ -348,7 +504,7 @@ pub fn item_menu(
                     )));
                 }
             } else if artists.len() > 1 {
-                ui.menu_button("Go to artist", |ui| {
+                submenu(ui, &palette, Icon::User, "Go to artist", |ui| {
                     ui.set_min_width(200.0);
                     for artist in &artists {
                         if menu_item(ui, &palette, Some(Icon::User), &artist.name) {
@@ -404,7 +560,14 @@ pub fn context_menu_items(
         });
     }
     if kind != "artist" && menu_item(ui, &palette, Some(Icon::Shuffle), "Shuffle play") {
-        app.actions.push(Action::ShufflePlay(uri.to_string()));
+        app.actions.push(Action::ShufflePlay {
+            uri: uri.to_string(),
+            view: None,
+        });
+    }
+    // Liked Songs is not a thing to save, share, or delete.
+    if uri.ends_with(":collection") {
+        return;
     }
     if kind == "album" && menu_item(ui, &palette, Some(Icon::ListEnd), "Add to queue") {
         app.actions.push(Action::AddToQueue {
@@ -412,7 +575,16 @@ pub fn context_menu_items(
             label: name.to_string(),
         });
     }
+    if kind == "album"
+        && let Some(id) = album_artist(app, uri)
+        && menu_item(ui, &palette, Some(Icon::User), "Go to artist")
+    {
+        app.actions.push(Action::Open(Page::Artist(id)));
+    }
     let saved = app.is_saved(uri).unwrap_or(false);
+    if app.is_saved(uri).is_none() {
+        app.request_contains(vec![uri.to_string()]);
+    }
     let (icon, text) = match (kind, saved) {
         ("artist", true) => (Icon::CircleX, "Unfollow"),
         ("artist", false) => (Icon::CirclePlus, "Follow"),
@@ -453,6 +625,15 @@ pub fn context_menu_items(
     }
 }
 
+/// Who made an album, when one of the lists that hold albums knows it.
+fn album_artist(app: &App, uri: &str) -> Option<String> {
+    let id = util::uri_id(uri)?;
+    let open = app.album_pages.get(id).and_then(|page| page.album.get());
+    let mut saved = app.library.albums.items.iter().map(|saved| &saved.album);
+    let album = open.or_else(|| saved.find(|album| album.uri == uri))?;
+    album.artists.first()?.id.clone()
+}
+
 /// Describes one row of a track table.
 pub struct TrackRow<'a> {
     pub index: usize,
@@ -474,10 +655,11 @@ pub struct TrackRow<'a> {
     pub shift: f32,
 }
 
-/// Column widths of the track table, computed from the available width.
+/// Column widths of a track list, computed from the available width.
 struct Columns {
-    number: f32,
-    cover: f32,
+    /// the cover, or the number where the list has no covers: either way
+    /// it is what a click plays from.
+    lead: f32,
     album: f32,
     added_by: f32,
     added: f32,
@@ -487,34 +669,47 @@ struct Columns {
 }
 
 fn columns(width: f32, row: &TrackRow<'_>) -> Columns {
-    let extra_wide = width > 920.0;
-    let wide = width > 760.0;
-    let medium = width > 560.0;
+    let show = |shown: bool, width: f32| if shown { width } else { 0.0 };
     Columns {
-        number: if row.compact { 0.0 } else { 44.0 },
-        cover: if row.show_cover {
-            if row.compact { 44.0 } else { 52.0 }
-        } else {
-            0.0
+        lead: match (row.show_cover, row.compact) {
+            (true, true) => 40.0 + 12.0,
+            (true, false) => 44.0 + 14.0,
+            (false, _) => 40.0,
         },
-        album: if row.show_album && medium {
-            (width * 0.28).clamp(140.0, 360.0)
+        album: show(
+            row.show_album && width > 540.0,
+            (width * 0.28).clamp(130.0, 340.0),
+        ),
+        added_by: show(row.show_added_by && width > 900.0, 120.0),
+        added: show(row.added_at.is_some() && width > 760.0, 110.0),
+        heart: show(!row.compact, 36.0),
+        duration: 48.0,
+        more: show(!row.compact, 36.0),
+    }
+}
+
+/// Three bars that dance while a song plays and rest at mid-height when it
+/// is paused: the "this one" mark on rows, the sidebar, and the queue.
+pub fn paint_equalizer(ui: &Ui, center: egui::Pos2, color: Color32, live: bool) {
+    let time = ui.input(|input| input.time) as f32;
+    let (bar, gap, tall) = (3.0, 2.0, 14.0);
+    for (index, phase) in [0.0_f32, 1.9, 0.8].into_iter().enumerate() {
+        let level = if live {
+            0.35 + 0.65 * (0.5 + 0.5 * (time * 7.0 + phase).sin()).powf(1.4)
         } else {
-            0.0
-        },
-        added_by: if row.show_added_by && extra_wide {
-            130.0
-        } else {
-            0.0
-        },
-        added: if row.added_at.is_some() && wide {
-            120.0
-        } else {
-            0.0
-        },
-        heart: if row.compact { 0.0 } else { 36.0 },
-        duration: if row.compact { 44.0 } else { 56.0 },
-        more: if row.compact { 0.0 } else { 36.0 },
+            [0.45, 0.75, 0.55][index]
+        };
+        let height = tall * level;
+        let x = center.x + (index as f32 - 1.0) * (bar + gap);
+        let rect = Rect::from_min_max(
+            pos2(x - bar / 2.0, center.y + tall / 2.0 - height),
+            pos2(x + bar / 2.0, center.y + tall / 2.0),
+        );
+        ui.painter().rect_filled(rect, CornerRadius::same(1), color);
+    }
+    if live {
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(33));
     }
 }
 
@@ -543,7 +738,7 @@ pub fn track_row(ui: &mut Ui, app: &mut App, row: TrackRow<'_>) {
         // other target keeps treating the drop as a copy.
         let from = match row.context {
             RowContext::Context {
-                editable_playlist: Some((id, _)),
+                editable_playlist: Some(id),
                 ..
             } => Some((id.clone(), row.index as u32)),
             _ => None,
@@ -563,82 +758,86 @@ pub fn track_row(ui: &mut Ui, app: &mut App, row: TrackRow<'_>) {
         .is_some_and(|uri| uri == row.item.uri());
     let playing = is_current && app.believed_playing();
     let hovered = ui.rect_contains_pointer(rect);
+    // a compact row has no lane for its menu, so the button takes the
+    // running time's place while it is wanted.
+    let menu_id = ui.id().with(("row-menu", row.index));
+    let wants_menu = hovered || egui::Popup::is_id_open(ui.ctx(), menu_id);
     let unavailable = match row.item {
         PlayableItem::Track(track) => track.is_playable == Some(false) || track.is_local,
         PlayableItem::Episode(_) => false,
     };
 
-    if hovered {
-        ui.painter().rect_filled(
-            rect,
-            CornerRadius::same(6),
-            palette
-                .surface_hover
-                .gamma_multiply(if palette.dark { 0.7 } else { 1.0 }),
-        );
+    // the row in hand or under the pointer lifts off the page; the playing
+    // one stays lifted.
+    let corner = CornerRadius::same(theme::RADIUS + 2);
+    let hover = ui
+        .ctx()
+        .animate_bool_with_time(response.id.with("hover"), hovered, 0.12);
+    let veil = hover.max(if is_current { 0.8 } else { 0.0 });
+    if veil > 0.0 {
+        ui.painter()
+            .rect_filled(rect, corner, palette.surface_hover.gamma_multiply(veil));
     }
     let cols = columns(width, &row);
     let painter = ui.painter().clone();
-    let mut x = rect.left() + 8.0;
+    let inset = 8.0;
+    let mut x = rect.left() + inset;
 
-    // Number / play.
-    if cols.number > 0.0 {
-        let cell = Rect::from_min_size(pos2(x, rect.top()), vec2(cols.number, row_height));
-        if app.play_pending(row.item.uri()) {
-            let mut child = ui.new_child(
-                UiBuilder::new()
-                    .max_rect(cell)
-                    .layout(Layout::centered_and_justified(egui::Direction::LeftToRight)),
-            );
-            theme::spinner(&mut child, 16.0, palette.accent);
-        } else if hovered && !unavailable {
-            let icon = if playing {
-                Icon::PauseFilled
-            } else {
-                Icon::PlayFilled
-            };
-            theme::paint_icon(ui, icon, cell, 14.0, palette.text);
-        } else if playing {
-            theme::paint_icon(ui, Icon::AudioLines, cell, 16.0, palette.accent);
-        } else {
-            let color = if is_current {
-                palette.accent
-            } else {
-                palette.secondary
-            };
-            let label = row.number.unwrap_or(row.index + 1).to_string();
-            painter.text(
-                cell.center(),
-                egui::Align2::CENTER_CENTER,
-                label,
-                theme::regular(14.0),
-                color,
-            );
-        }
-        x += cols.number;
-    }
-    // Cover.
-    if cols.cover > 0.0 {
-        let size = if row.compact { 36.0 } else { 40.0 };
-        let cover_rect = Rect::from_center_size(
-            pos2(x + size / 2.0 + 2.0, rect.center().y),
-            Vec2::splat(size),
-        );
+    // the lead: a cover, or a number. under the pointer it offers to play,
+    // and on the playing row it carries the dancing bars.
+    let lead = if row.show_cover {
+        let size = if row.compact { 40.0 } else { 44.0 };
+        let cover = Rect::from_min_size(pos2(x, rect.center().y - size / 2.0), Vec2::splat(size));
         paint_cover(
             ui,
             &palette,
             row.item.image(64),
-            cover_rect,
-            4.0,
+            cover,
+            10.0,
             if row.item.is_track() {
                 Icon::Music
             } else {
                 Icon::Mic
             },
         );
-        x += cols.cover;
+        cover
+    } else {
+        Rect::from_min_size(pos2(x, rect.top()), vec2(cols.lead - 6.0, row_height))
+    };
+    let pending = app.play_pending(row.item.uri());
+    let offers = (hovered || response.has_focus()) && !unavailable;
+    if row.show_cover && (pending || offers || is_current) {
+        painter.rect_filled(lead, CornerRadius::same(10), Color32::from_black_alpha(140));
     }
-    let right_fixed = cols.heart + cols.duration + cols.more + 8.0;
+    let mark = if row.show_cover {
+        ON_ART
+    } else if is_current {
+        palette.accent
+    } else {
+        palette.text
+    };
+    if pending {
+        theme::paint_spinner(ui, lead.center(), 18.0, mark);
+    } else if offers {
+        let icon = if playing {
+            Icon::PauseFilled
+        } else {
+            Icon::PlayFilled
+        };
+        theme::paint_icon(ui, icon, lead, 16.0, mark);
+    } else if is_current {
+        paint_equalizer(ui, lead.center(), mark, playing);
+    } else if !row.show_cover {
+        painter.text(
+            lead.center(),
+            egui::Align2::CENTER_CENTER,
+            row.number.unwrap_or(row.index + 1).to_string(),
+            theme::medium(14.0),
+            palette.dim,
+        );
+    }
+    x += cols.lead;
+    let right_fixed = cols.heart + cols.duration + cols.more + 6.0;
     let text_right = rect.right() - right_fixed - cols.added - cols.added_by - cols.album;
     let title_rect =
         Rect::from_min_max(pos2(x, rect.top()), pos2(text_right - 12.0, rect.bottom()));
@@ -667,7 +866,7 @@ pub fn track_row(ui: &mut Ui, app: &mut App, row: TrackRow<'_>) {
         theme::text(
             &mut child,
             row.item.name(),
-            theme::medium(14.0),
+            theme::semibold(14.5),
             title_color,
         );
         match row.item {
@@ -721,13 +920,13 @@ pub fn track_row(ui: &mut Ui, app: &mut App, row: TrackRow<'_>) {
                 .layout(Layout::top_down(Align::LEFT)),
         );
         child.set_clip_rect(title_rect.intersect(ui.clip_rect()));
-        child.spacing_mut().item_spacing = vec2(6.0, 1.0);
+        child.spacing_mut().item_spacing = vec2(6.0, 2.0);
         child.spacing_mut().interact_size.y = 16.0;
-        let vertical_pad = ((row_height - 37.0) / 2.0).max(4.0);
+        let vertical_pad = ((row_height - 38.0) / 2.0).max(4.0);
         child.add_space(vertical_pad);
         child.horizontal(|ui| {
             ui.set_max_width(title_rect.width());
-            theme::text(ui, row.item.name(), theme::medium(14.5), title_color);
+            theme::text(ui, row.item.name(), theme::semibold(14.5), title_color);
         });
         child.horizontal(|ui| {
             ui.set_max_width(title_rect.width());
@@ -738,7 +937,7 @@ pub fn track_row(ui: &mut Ui, app: &mut App, row: TrackRow<'_>) {
                     }
                     let names = track.artist_names();
                     let first_artist = track.artists.iter().find_map(|artist| artist.id.clone());
-                    let response = theme::link(ui, names, theme::regular(12.5), subtitle_color);
+                    let response = theme::link(ui, names, theme::regular(13.0), subtitle_color);
                     if response.clicked()
                         && let Some(id) = first_artist
                     {
@@ -752,7 +951,7 @@ pub fn track_row(ui: &mut Ui, app: &mut App, row: TrackRow<'_>) {
                         .map(|show| show.name.clone())
                         .unwrap_or_default();
                     let show_id = episode.show.as_ref().map(|show| show.id.clone());
-                    let response = theme::link(ui, subtitle, theme::regular(12.5), subtitle_color);
+                    let response = theme::link(ui, subtitle, theme::regular(13.0), subtitle_color);
                     if response.clicked()
                         && let Some(id) = show_id
                     {
@@ -862,22 +1061,28 @@ pub fn track_row(ui: &mut Ui, app: &mut App, row: TrackRow<'_>) {
 
     // Duration.
     let duration_rect = Rect::from_min_size(pos2(x, rect.top()), vec2(cols.duration, row_height));
-    painter.text(
-        pos2(duration_rect.right() - 6.0, duration_rect.center().y),
-        egui::Align2::RIGHT_CENTER,
-        util::format_duration_ms(row.item.duration_ms()),
-        theme::regular(13.0),
-        palette.secondary,
-    );
-    x += cols.duration;
+    if !(row.compact && wants_menu) {
+        painter.text(
+            pos2(duration_rect.right() - 6.0, duration_rect.center().y),
+            egui::Align2::RIGHT_CENTER,
+            util::format_duration_ms(row.item.duration_ms()),
+            theme::regular(13.0),
+            palette.secondary,
+        );
+        x += cols.duration;
+    }
 
     // More.
     // The row's menu stays alive while it is open: when the button existed
     // only on a hovered row, the pointer's trip to the menu could leave
     // the row and close it before anything was clicked.
-    let menu_id = ui.id().with(("row-menu", row.index));
-    if cols.more > 0.0 && (hovered || egui::Popup::is_id_open(ui.ctx(), menu_id)) {
-        let more_rect = Rect::from_min_size(pos2(x, rect.top()), vec2(cols.more, row_height));
+    if wants_menu {
+        let lane = if row.compact {
+            cols.duration
+        } else {
+            cols.more
+        };
+        let more_rect = Rect::from_min_size(pos2(x, rect.top()), vec2(lane, row_height));
         let mut child = ui.new_child(
             UiBuilder::new()
                 .max_rect(more_rect)
@@ -897,6 +1102,10 @@ pub fn track_row(ui: &mut Ui, app: &mut App, row: TrackRow<'_>) {
             .show(|ui| item_menu(ui, app, row.item, Some(row.context), Some(row.index)));
     }
 
+    if response.has_focus() {
+        focus_ring(ui, rect, corner, &palette);
+    }
+
     // Row interactions.
     if response.double_clicked() && !unavailable {
         app.actions.push(Action::PlayFromRow {
@@ -904,14 +1113,12 @@ pub fn track_row(ui: &mut Ui, app: &mut App, row: TrackRow<'_>) {
             uri: row.item.uri().to_string(),
             index: row.index as u32,
         });
-    } else if response.clicked() && cols.number > 0.0 {
-        let number_rect = Rect::from_min_size(
-            pos2(rect.left() + 8.0, rect.top()),
-            vec2(cols.number, row_height),
-        );
+    } else if response.clicked() {
+        let play_zone = Rect::from_min_max(rect.min, pos2(lead.right() + 4.0, rect.bottom()));
+        // the keyboard presses a row without pointing at any part of it.
         if response
             .interact_pointer_pos()
-            .is_some_and(|pos| number_rect.contains(pos))
+            .is_none_or(|pos| play_zone.contains(pos))
             && !unavailable
         {
             if is_current {
@@ -957,9 +1164,9 @@ pub fn drag_ghost(ctx: &egui::Context, palette: &Palette) {
             ui.set_opacity(0.9);
             egui::Frame::new()
                 .fill(palette.overlay)
-                .stroke(Stroke::new(1.0, palette.outline))
+                .stroke(Stroke::new(1.0, palette.rim()))
                 .corner_radius(CornerRadius::same(theme::RADIUS))
-                .inner_margin(egui::Margin::symmetric(10, 6))
+                .inner_margin(egui::Margin::symmetric(8, 8))
                 .shadow(egui::epaint::Shadow {
                     offset: [0, 4],
                     blur: 16,
@@ -970,7 +1177,7 @@ pub fn drag_ghost(ctx: &egui::Context, palette: &Palette) {
                     ui.horizontal(|ui| {
                         ui.set_max_width(280.0);
                         ui.spacing_mut().item_spacing.x = 8.0;
-                        cover(ui, palette, image.as_deref(), 24.0, 4.0, Icon::Music);
+                        cover(ui, palette, image.as_deref(), 32.0, 8.0, Icon::Music);
                         ui.add(
                             egui::Label::new(
                                 egui::RichText::new(&title)
@@ -988,211 +1195,48 @@ pub fn drag_ghost(ctx: &egui::Context, palette: &Palette) {
 pub fn explicit_badge(ui: &mut Ui, palette: &Palette) {
     let (rect, _) = ui.allocate_exact_size(vec2(15.0, 15.0), Sense::hover());
     ui.painter()
-        .rect_filled(rect, CornerRadius::same(2), palette.secondary);
+        .rect_filled(rect, CornerRadius::same(4), palette.dim);
     ui.painter().text(
         rect.center(),
         egui::Align2::CENTER_CENTER,
         "E",
         theme::bold(9.5),
-        palette.window,
+        palette.on_text(),
     );
 }
 
-/// The header row above a track table.
-/// The column headings above a track table. Answers with the heading that
-/// was clicked, so the table can sort by it.
-#[expect(clippy::fn_params_excessive_bools)]
-pub fn table_header(
+/// The one control a track list needs above it: what it is sorted by. It
+/// answers with a choice; choosing the current one again turns it round.
+pub fn sort_menu(
     ui: &mut Ui,
     palette: &Palette,
-    show_album: bool,
-    show_added: bool,
-    show_added_by: bool,
-    show_cover: bool,
+    choices: &[(crate::model::SortColumn, &str)],
     sort: Option<crate::model::TableSort>,
 ) -> Option<crate::model::SortColumn> {
-    use crate::model::SortColumn;
-    let width = ui.available_width();
-    let (rect, _) = ui.allocate_exact_size(vec2(width, 34.0), Sense::hover());
-    let font = theme::regular(12.0);
-    let color = palette.secondary;
-    let mut clicked = None;
-    let mut heading = |ui: &mut Ui, x: f32, text: &str, column: SortColumn| {
-        let active = sort.filter(|sort| sort.column == column);
-        let galley =
-            ui.painter()
-                .layout_no_wrap(text.to_string(), font.clone(), egui::Color32::PLACEHOLDER);
-        let size = galley.size();
-        let arrow_room = if active.is_some() { 13.0 } else { 0.0 };
-        let top_left = pos2(x, rect.center().y - size.y / 2.0);
-        let head =
-            Rect::from_min_size(top_left, size + vec2(arrow_room, 0.0)).expand2(vec2(4.0, 8.0));
-        let response = ui.interact(head, ui.id().with(("table-header", text)), Sense::click());
-        let color = if active.is_some() {
-            palette.accent
-        } else if response.hovered() {
-            palette.text
-        } else {
-            color
-        };
-        ui.painter().galley(top_left, galley, color);
-        if let Some(sort) = active {
-            // Drawn, not typed: an arrow glyph relies on the loaded fonts
-            // and rendered as a hollow box on some machines.
-            let center = pos2(top_left.x + size.x + 8.0, rect.center().y);
-            let (wing, tip) = if sort.ascending {
-                (2.8, -3.2)
-            } else {
-                (-2.8, 3.2)
-            };
-            ui.painter().add(egui::Shape::convex_polygon(
-                vec![
-                    center + vec2(-4.0, wing),
-                    center + vec2(4.0, wing),
-                    center + vec2(0.0, tip),
-                ],
-                color,
-                egui::Stroke::NONE,
-            ));
-        }
-        if response
-            .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .clicked()
-        {
-            clicked = Some(column);
-        }
-    };
-    let mut number_clicked = false;
-    let mut x = rect.left() + 8.0;
-    {
-        let number = Rect::from_center_size(pos2(x + 22.0, rect.center().y), vec2(30.0, 22.0));
-        // With no sort chosen the list already plays its own order, and
-        // the # says so: lit, arrow pointing down the list.
-        let natural = sort.is_none();
-        let active = sort.filter(|sort| sort.column == SortColumn::Index);
-        let response = ui.interact(number, ui.id().with("table-header-number"), Sense::click());
-        let number_color = if natural || active.is_some() {
-            palette.accent
-        } else if response.hovered() {
-            palette.text
-        } else {
-            color
-        };
-        ui.painter().text(
-            number.center(),
-            egui::Align2::CENTER_CENTER,
-            "#",
-            font.clone(),
-            number_color,
-        );
-        if let Some(ascending) = active
-            .map(|sort| sort.ascending)
-            .or(natural.then_some(true))
-        {
-            let center = pos2(number.center().x + 12.0, rect.center().y);
-            let (wing, tip) = if ascending { (2.8, -3.2) } else { (-2.8, 3.2) };
-            ui.painter().add(egui::Shape::convex_polygon(
-                vec![
-                    center + vec2(-4.0, wing),
-                    center + vec2(4.0, wing),
-                    center + vec2(0.0, tip),
-                ],
-                number_color,
-                egui::Stroke::NONE,
-            ));
-        }
-        if response
-            .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .on_hover_text("The list's own order, reversed")
-            .clicked()
-        {
-            number_clicked = true;
-        }
-    }
-    x += 44.0;
-    if show_cover {
-        x += 52.0;
-    }
-    heading(ui, x, "TITLE", SortColumn::Title);
-    let medium = width > 560.0;
-    let wide = width > 760.0;
-    let album_width = if show_album && medium {
-        (width * 0.28).clamp(140.0, 360.0)
+    let current = sort.map_or(crate::model::SortColumn::Index, |sort| sort.column);
+    let label = choices
+        .iter()
+        .find(|(column, _)| *column == current)
+        .map_or("Sort", |(_, label)| label);
+    let turned = sort.is_some_and(|sort| !sort.ascending);
+    let arrow = if turned {
+        Icon::ChevronUp
     } else {
-        0.0
+        Icon::ChevronDown
     };
-    let added_width = if show_added && wide { 120.0 } else { 0.0 };
-    let extra_wide = width > 920.0;
-    let added_by_width = if show_added_by && extra_wide {
-        130.0
-    } else {
-        0.0
-    };
-    let right_fixed = 36.0 + 56.0 + 36.0 + 8.0;
-    let mut cx = rect.right() - right_fixed - added_width - added_by_width - album_width;
-    if album_width > 0.0 {
-        heading(ui, cx, "ALBUM", SortColumn::Album);
-        cx += album_width;
-    }
-    if added_by_width > 0.0 {
-        heading(ui, cx, "ADDED BY", SortColumn::AddedBy);
-        cx += added_by_width;
-    }
-    if added_width > 0.0 {
-        heading(ui, cx, "DATE ADDED", SortColumn::Added);
-    }
-    if number_clicked {
-        clicked = Some(SortColumn::Index);
-    }
-    let clock = Rect::from_center_size(
-        pos2(rect.right() - 36.0 - 56.0 / 2.0 - 6.0, rect.center().y),
-        Vec2::splat(15.0),
-    );
-    let duration_active = sort.is_some_and(|sort| sort.column == SortColumn::Duration);
-    let response = ui.interact(
-        clock.expand(8.0),
-        ui.id().with("table-header-duration"),
-        Sense::click(),
-    );
-    let clock_color = if duration_active {
-        palette.accent
-    } else if response.hovered() {
-        palette.text
-    } else {
-        color
-    };
-    Icon::Clock.image(clock_color, 15.0).paint_at(ui, clock);
-    if let Some(sort) = sort.filter(|sort| sort.column == SortColumn::Duration) {
-        let center = pos2(clock.right() + 9.0, rect.center().y);
-        let (wing, tip) = if sort.ascending {
-            (2.8, -3.2)
-        } else {
-            (-2.8, 3.2)
-        };
-        ui.painter().add(egui::Shape::convex_polygon(
-            vec![
-                center + vec2(-4.0, wing),
-                center + vec2(4.0, wing),
-                center + vec2(0.0, tip),
-            ],
-            clock_color,
-            egui::Stroke::NONE,
-        ));
-    }
-    if response
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text("Sort by duration")
-        .clicked()
-    {
-        clicked = Some(SortColumn::Duration);
-    }
-    ui.painter().hline(
-        rect.x_range().shrink(8.0),
-        rect.bottom() - 0.5,
-        Stroke::new(1.0, palette.outline),
-    );
-    ui.add_space(6.0);
-    clicked
+    let button = theme::soft_button(ui, palette, Some(arrow), label, false);
+    let mut chosen = None;
+    egui::Popup::menu(&button)
+        .frame(menu_frame(palette))
+        .show(|ui| {
+            ui.set_width(180.0);
+            for (column, label) in choices {
+                if menu_item(ui, palette, (*column == current).then_some(arrow), label) {
+                    chosen = Some(*column);
+                }
+            }
+        });
+    chosen
 }
 
 /// Lays out text limited to `max_rows` lines, ending with an ellipsis.
@@ -1215,12 +1259,229 @@ pub fn ellipsized(
     )
 }
 
+#[derive(Default)]
 pub struct CardResponse {
     pub clicked: bool,
     pub play: bool,
+    /// The whole sleeve, while it is on screen.
+    whole: Option<egui::Response>,
 }
 
-/// A cover-and-title card for grids and shelves.
+impl CardResponse {
+    /// Gives the sleeve the right-click menu of the thing it stands for.
+    pub fn menu(self, app: &mut App, uri: &str, name: &str) -> Self {
+        if let Some(whole) = &self.whole {
+            context_menu(app, whole, uri, name);
+        }
+        self
+    }
+
+    /// The same, for a sleeve that stands for one song.
+    pub fn song_menu(self, app: &mut App, track: &Track) -> Self {
+        if let Some(whole) = &self.whole {
+            song_menu(app, whole, track);
+        }
+        self
+    }
+}
+
+/// The right-click menu of a playlist, album, artist, or podcast.
+pub fn context_menu(app: &mut App, on: &egui::Response, uri: &str, name: &str) {
+    let palette = app.palette;
+    egui::Popup::context_menu(on)
+        .frame(menu_frame(&palette))
+        .show(|ui| {
+            let owned = app.user_id().and_then(|user| {
+                let mut playlists = app.library.playlists.get()?.iter();
+                playlists.find(|list| list.uri == uri && list.owned_by(user))
+            });
+            let owned = owned.cloned();
+            context_menu_items(ui, app, uri, name, owned.as_ref());
+        });
+}
+
+/// The right-click menu of a song that is not a row in a list.
+pub fn song_menu(app: &mut App, on: &egui::Response, track: &Track) {
+    let palette = app.palette;
+    egui::Popup::context_menu(on)
+        .frame(menu_frame(&palette))
+        .show(|ui| item_menu(ui, app, &PlayableItem::Track(track.clone()), None, None));
+}
+
+/// Search's top artist result: one wide sleeve.
+pub(crate) fn artist_search_result(
+    ui: &mut Ui,
+    app: &mut App,
+    portrait_image: Option<&str>,
+    title: &str,
+    uri: &str,
+) -> CardResponse {
+    let size = vec2(ui.available_width(), 248.0);
+    feature(ui, app, portrait_image, title, "Artist", uri, size)
+}
+
+/// What a sleeve's play button was asked to do.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Press {
+    None,
+    Start,
+    /// Paused or resumed what was already on; nothing is left to start.
+    Toggled,
+}
+
+/// The play button on a sleeve, which pauses what the sleeve is playing.
+fn sleeve_pill(
+    ui: &mut Ui,
+    app: &mut App,
+    palette: &Palette,
+    at: Rect,
+    sleeve: egui::Id,
+    uri: &str,
+    title: &str,
+) -> Press {
+    let held = app.holds(uri);
+    let (icon, verb) = if held == Some(true) {
+        (Icon::PauseFilled, "Pause")
+    } else {
+        (Icon::PlayFilled, "Play")
+    };
+    let tip = format!("{verb} {title}");
+    if !theme::play_pill(ui, palette, at, sleeve.with("play"), icon, &tip).clicked() {
+        Press::None
+    } else if held.is_some() {
+        app.actions.push(Action::TogglePlay);
+        Press::Toggled
+    } else {
+        Press::Start
+    }
+}
+
+pub const PLAY_PILL: Vec2 = Vec2::new(68.0, 44.0);
+
+/// A wide sleeve: the artwork stands full height at the left and melts
+/// into its own colour, where the title is set large over a play pill.
+pub fn feature(
+    ui: &mut Ui,
+    app: &mut App,
+    image: Option<&str>,
+    title: &str,
+    subtitle: &str,
+    uri: &str,
+    size: Vec2,
+) -> CardResponse {
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+    if !ui.is_rect_visible(rect) {
+        return CardResponse::default();
+    }
+    let hue = hue_of(app, image, title);
+    let hue = theme::ease_color(ui.ctx(), response.id.with("hue"), hue);
+    let palette = app.palette.toned(hue, theme::Depth::Raised);
+    let hovered = ui.rect_contains_pointer(rect) || response.has_focus();
+    let lift = ui
+        .ctx()
+        .animate_bool_with_time(response.id.with("lift"), hovered, 0.24);
+    let corner = CornerRadius::same(theme::RADIUS_PANE);
+    ui.painter().rect_filled(rect, corner, palette.window);
+    // a narrow sleeve gives the type half of itself.
+    let art = Rect::from_min_size(
+        rect.min,
+        vec2(rect.height().min(rect.width() * 0.62), rect.height()),
+    );
+    let left = CornerRadius {
+        ne: 0,
+        se: 0,
+        ..corner
+    };
+    if paint_art(ui, image, art, left, 1.0 + 0.04 * lift) {
+        let mut edge = art;
+        edge.min.x += art.width() * 0.34;
+        // half a point over, so no sliver of artwork survives the join.
+        edge.max.x += 0.5;
+        paint_melt(ui.painter(), edge, palette.window, Melt::Right);
+    } else {
+        theme::paint_print(
+            ui.painter(),
+            rect.shrink(1.0),
+            f32::from(theme::RADIUS_PANE - 1),
+            title,
+            palette.print_ink(),
+            9.0,
+            |x, _| 1.0 - x * 1.5,
+        );
+    }
+    let text_left = rect.left() + art.width() * 0.80;
+    let text_width = (rect.right() - 22.0 - text_left).max(1.0);
+    // the longest word decides the size, so a title never breaks inside one.
+    let mut title_size: f32 = 32.0;
+    let longest = title
+        .split_whitespace()
+        .max_by_key(|word| word.chars().count())
+        .unwrap_or("");
+    while title_size > 18.0
+        && theme::title_galley(
+            ui.painter(),
+            longest,
+            title_size,
+            palette.text,
+            f32::INFINITY,
+            1,
+        )
+        .size()
+        .x > text_width
+    {
+        title_size -= 2.0;
+    }
+    let name = theme::title_galley(ui.painter(), title, title_size, palette.text, text_width, 3);
+    let below = ellipsized(
+        ui,
+        subtitle,
+        theme::medium(14.0),
+        palette.secondary,
+        text_width,
+        1,
+    );
+    let play_rect = Rect::from_min_size(
+        pos2(text_left, rect.bottom() - 22.0 - PLAY_PILL.y),
+        PLAY_PILL,
+    );
+    let mut y = rect.top() + 24.0;
+    for (galley, ink) in [(name, palette.text), (below, palette.secondary)] {
+        let line = Rect::from_min_size(pos2(text_left, y), vec2(text_width, galley.size().y));
+        y = line.bottom() + 6.0;
+        ui.painter()
+            .galley(crate::bidi::galley_pos(line, &galley), galley, ink);
+    }
+    let play = sleeve_pill(ui, app, &palette, play_rect, response.id, uri, title);
+    if response.has_focus() {
+        focus_ring(ui, rect, corner, &palette);
+    }
+    CardResponse {
+        clicked: response.clicked() && play == Press::None,
+        play: play == Press::Start,
+        whole: Some(response),
+    }
+}
+
+pub fn focus_ring(ui: &Ui, rect: Rect, corner: CornerRadius, palette: &Palette) {
+    ui.painter().rect_stroke(
+        rect,
+        corner,
+        Stroke::new(2.0, palette.accent),
+        egui::StrokeKind::Inside,
+    );
+}
+
+/// The size of a sleeve on a page `width` wide, for laying out a shelf.
+pub fn card_size(width: f32) -> Vec2 {
+    let side = card_width(width);
+    vec2(side, side + SLEEVE_FOOT)
+}
+
+/// A sleeve: artwork that melts into its own colour, with its name set on
+/// the colour. Artists are people rather than records, so theirs is a round
+/// portrait with the name beneath. `plays` is what its play button starts,
+/// for a sleeve that has one.
 pub fn card(
     ui: &mut Ui,
     app: &mut App,
@@ -1228,115 +1489,154 @@ pub fn card(
     title: &str,
     subtitle: &str,
     round: bool,
-    playable: bool,
+    plays: Option<&str>,
 ) -> CardResponse {
-    let palette = app.palette;
-    const PAD: f32 = 12.0;
-    const TITLE_GAP: f32 = 10.0;
-    const SUBTITLE_GAP: f32 = 2.0;
-    const BOTTOM_PAD: f32 = 8.0;
-    let image_size = CARD_WIDTH - 2.0 * PAD;
-    let text_width = image_size;
-    let title_font = theme::semibold(14.0);
-    let subtitle_font = theme::regular(12.5);
-    // Every card reserves the title row and two subtitle rows, whatever its
-    // own subtitle needs: a two-line subtitle then sits inside the hover
-    // background, and a shelf that mixes one- and two-line subtitles keeps
-    // its covers on one line instead of centring cards of different heights.
-    let (title_row, subtitle_row) = ui.fonts_mut(|fonts| {
-        (
-            fonts.row_height(&title_font),
-            fonts.row_height(&subtitle_font),
-        )
-    });
-    let height =
-        PAD + image_size + TITLE_GAP + title_row + SUBTITLE_GAP + 2.0 * subtitle_row + BOTTOM_PAD;
-    let (rect, response) = ui.allocate_exact_size(vec2(CARD_WIDTH, height), Sense::click());
-    let mut play = false;
-    if ui.is_rect_visible(rect) {
-        let hovered = ui.rect_contains_pointer(rect);
-        if hovered {
-            ui.painter().rect_filled(
-                rect,
-                CornerRadius::same(theme::RADIUS),
-                palette
-                    .surface_hover
-                    .gamma_multiply(if palette.dark { 0.8 } else { 1.0 }),
-            );
-        }
-        let image_rect = Rect::from_min_size(rect.min + vec2(PAD, PAD), Vec2::splat(image_size));
-        let radius = if round { image_size / 2.0 } else { 6.0 };
-        paint_shadow(ui, &palette, image_rect, radius);
-        paint_cover(
-            ui,
-            &palette,
-            image,
-            image_rect,
-            radius,
-            if round { Icon::User } else { Icon::Music },
-        );
-        let text_left = rect.left() + PAD;
-        let title_galley = ellipsized(ui, title, title_font, palette.text, text_width, 1);
-        let title_rect = Rect::from_min_size(
-            pos2(text_left, image_rect.bottom() + TITLE_GAP),
-            vec2(text_width, title_row),
-        );
-        let title_pos = match title_galley.job.halign {
-            Align::RIGHT => pos2(title_rect.right(), title_rect.top()),
-            Align::Center => pos2(title_rect.center().x, title_rect.top()),
-            _ => title_rect.min,
-        };
-        ui.painter().galley(title_pos, title_galley, palette.text);
-        let subtitle_galley = ellipsized(
-            ui,
-            subtitle,
-            subtitle_font,
-            palette.secondary,
-            text_width,
-            2,
-        );
-        let subtitle_rect = Rect::from_min_size(
-            pos2(text_left, title_rect.bottom() + SUBTITLE_GAP),
-            vec2(text_width, 2.0 * subtitle_row),
-        );
-        let subtitle_pos = match subtitle_galley.job.halign {
-            Align::RIGHT => pos2(subtitle_rect.right(), subtitle_rect.top()),
-            Align::Center => pos2(subtitle_rect.center().x, subtitle_rect.top()),
-            _ => subtitle_rect.min,
-        };
-        ui.painter()
-            .galley(subtitle_pos, subtitle_galley, palette.secondary);
-
-        if playable && hovered {
-            let button_rect = Rect::from_center_size(
-                pos2(image_rect.right() - 26.0, image_rect.bottom() - 26.0),
-                Vec2::splat(44.0),
-            );
-            let mut child = ui.new_child(
-                UiBuilder::new()
-                    .max_rect(button_rect)
-                    .layout(Layout::centered_and_justified(egui::Direction::LeftToRight)),
-            );
-            play = theme::circle_button(
-                &mut child,
-                Icon::PlayFilled,
-                44.0,
-                palette.accent,
-                palette.accent_hover,
-                palette.on_accent,
-                "Play",
-            )
-            .clicked();
-        }
-    }
+    let size = card_size(ui.max_rect().width().min(ui.clip_rect().width()));
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+    if !ui.is_rect_visible(rect) {
+        return CardResponse::default();
+    }
+    let hue = hue_of(app, image, title);
+    let hue = theme::ease_color(ui.ctx(), response.id.with("hue"), hue);
+    let palette = app.palette.toned(hue, theme::Depth::Raised);
+    let hovered = ui.rect_contains_pointer(rect) || response.has_focus();
+    let lift = ui
+        .ctx()
+        .animate_bool_with_time(response.id.with("lift"), hovered, 0.24);
+    let zoom = 1.0 + 0.05 * lift;
+    let art = Rect::from_min_size(rect.min, Vec2::splat(size.x));
+    let corner = CornerRadius::same(theme::RADIUS_PANE - 2);
+    let (inks, inset, play_at) = if round {
+        let portrait = art.shrink(6.0);
+        let radius = CornerRadius::same((portrait.width() / 2.0).min(255.0) as u8);
+        ui.painter()
+            .circle_filled(portrait.center(), portrait.width() / 2.0, palette.window);
+        if !paint_art(ui, image, portrait, radius, zoom) {
+            theme::paint_icon(
+                ui,
+                Icon::User,
+                portrait,
+                portrait.width() * 0.3,
+                palette.secondary,
+            );
+        }
+        let play_at = portrait.center_bottom() - vec2(0.0, 34.0);
+        (app.palette, 4.0, play_at)
+    } else {
+        ui.painter().rect_filled(rect, corner, palette.window);
+        let top = CornerRadius {
+            sw: 0,
+            se: 0,
+            ..corner
+        };
+        if paint_art(ui, image, art, top, zoom) {
+            let mut edge = art;
+            edge.min.y += art.height() * 0.52;
+            edge.max.y += 0.5;
+            paint_melt(ui.painter(), edge, palette.window, Melt::Down);
+        } else {
+            theme::paint_print(
+                ui.painter(),
+                rect.shrink(1.0),
+                f32::from(theme::RADIUS_PANE - 3),
+                title,
+                palette.print_ink(),
+                8.0,
+                |_, y| 1.25 - y * 1.5,
+            );
+        }
+        let play_at = art.right_bottom() - PLAY_PILL * 0.5 - vec2(12.0, 6.0);
+        (palette, 16.0, play_at)
+    };
+    // the name hangs just inside the melt; people are centred under theirs.
+    let mut y = rect.bottom() - 54.0;
+    for (text, font, ink) in [
+        (title, theme::semibold(15.5), inks.text),
+        (subtitle, theme::regular(13.0), inks.secondary),
+    ] {
+        let galley = ellipsized(ui, text, font, ink, size.x - inset * 2.0, 1);
+        let line = Rect::from_min_size(
+            pos2(rect.left() + inset, y),
+            vec2(size.x - inset * 2.0, galley.size().y),
+        );
+        y = line.bottom() + 2.0;
+        let at = if round && galley.job.halign == Align::LEFT {
+            pos2(line.center().x - galley.size().x / 2.0, line.top())
+        } else {
+            crate::bidi::galley_pos(line, &galley)
+        };
+        ui.painter().galley(at, galley, ink);
+    }
+    let mut play = Press::None;
+    if let Some(uri) = plays.filter(|_| lift > 0.0) {
+        // it rises the last few points into place.
+        let at = Rect::from_center_size(play_at + vec2(0.0, 6.0 * (1.0 - lift)), PLAY_PILL);
+        // in a ui of its own, so its arrival never moves the next sleeve.
+        let mut over = ui.new_child(UiBuilder::new().max_rect(at));
+        over.set_opacity(lift);
+        play = sleeve_pill(&mut over, app, &palette, at, response.id, uri, title);
+    }
+    if response.has_focus() {
+        focus_ring(ui, rect, corner, &app.palette);
+    }
     CardResponse {
-        clicked: response.clicked() && !play,
-        play,
+        clicked: response.clicked() && play == Press::None,
+        play: play == Press::Start,
+        whole: Some(response),
     }
 }
 
-/// A horizontal shelf of cards with a title.
+/// A section's heading, with an optional quiet action at its far end.
+/// Answers whether the action was clicked.
+pub fn section_header(ui: &mut Ui, palette: &Palette, title: &str, action: Option<&str>) -> bool {
+    // a section that leads somewhere carries a chevron after its name, and
+    // the two together are the link.
+    let mut clicked = false;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        let Some(action) = action else {
+            theme::title(ui, title, SECTION_SIZE, palette.text);
+            return;
+        };
+        let galley = theme::title_galley(
+            ui.painter(),
+            title,
+            SECTION_SIZE,
+            palette.text,
+            ui.available_width() - 24.0,
+            1,
+        );
+        let size = galley.size() + vec2(22.0, 0.0);
+        let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+        let lit =
+            ui.ctx()
+                .animate_bool_with_time(response.id.with("lit"), response.hovered(), 0.12);
+        ui.painter().galley(
+            pos2(rect.left(), rect.center().y - galley.size().y / 2.0),
+            galley,
+            palette.text,
+        );
+        theme::paint_icon(
+            ui,
+            Icon::ChevronRight,
+            Rect::from_center_size(
+                pos2(rect.right() - 8.0 + 2.0 * lit, rect.center().y + 1.0),
+                Vec2::splat(16.0),
+            ),
+            15.0,
+            palette.secondary.lerp_to_gamma(palette.text, lit),
+        );
+        clicked = response
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(action)
+            .clicked();
+    });
+    ui.add_space(12.0);
+    clicked
+}
+
+/// keep the paging controls beside the heading so they never mask artwork.
 pub fn shelf(
     ui: &mut Ui,
     palette: &Palette,
@@ -1344,25 +1644,73 @@ pub fn shelf(
     title: &str,
     add_contents: impl FnOnce(&mut Ui),
 ) {
-    ui.add_space(8.0);
-    theme::section_title(ui, palette, title);
-    ui.add_space(4.0);
-    egui::ScrollArea::horizontal()
-        .id_salt(id)
-        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = CARD_GAP / 2.0;
-                add_contents(ui);
+    const GLIDE_SECONDS: f64 = 0.24;
+    ui.add_space(34.0);
+    let bounds_id = ui.id().with(("shelf-range", id));
+    let (offset, reach) = ui
+        .data(|data| data.get_temp::<(f32, f32)>(bounds_id))
+        .unwrap_or_default();
+    let mut direction = 0.0;
+    ui.horizontal(|ui| {
+        theme::title(ui, title, SECTION_SIZE, palette.text);
+        if reach > 1.0 {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                for (step, icon, enabled, tip) in [
+                    (1.0, Icon::ChevronRight, offset < reach - 1.0, "Next"),
+                    (-1.0, Icon::ChevronLeft, offset > 1.0, "Previous"),
+                ] {
+                    if ui
+                        .add_enabled_ui(enabled, |ui| {
+                            theme::icon_button(ui, icon, 17.0, palette.secondary, palette.text, tip)
+                        })
+                        .inner
+                        .clicked()
+                    {
+                        direction = step;
+                    }
+                }
             });
-        });
+        }
+    });
     ui.add_space(12.0);
+    let glide_id = bounds_id.with("glide");
+    let time = ui.input(|input| input.time);
+    let mut area = egui::ScrollArea::horizontal()
+        .id_salt(id)
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
+    if let Some((from, to, since)) = ui.data(|data| data.get_temp::<(f32, f32, f64)>(glide_id)) {
+        let t = ((time - since) / GLIDE_SECONDS).clamp(0.0, 1.0) as f32;
+        area = area.horizontal_scroll_offset(egui::lerp(from..=to, 1.0 - (1.0 - t).powi(3)));
+        if t >= 1.0 {
+            ui.data_mut(|data| data.remove::<(f32, f32, f64)>(glide_id));
+        } else {
+            ui.ctx().request_repaint();
+        }
+    }
+    let output = area.show(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = CARD_GAP;
+            add_contents(ui);
+        });
+    });
+    let view = output.inner_rect;
+    let offset = output.state.offset.x;
+    let reach = (output.content_size.x - view.width()).max(0.0);
+    ui.data_mut(|data| data.insert_temp(bounds_id, (offset, reach)));
+    if direction != 0.0 {
+        let step = card_width(view.width()) + CARD_GAP;
+        let page = (view.width() / step).round().max(1.0) * step;
+        let to = (offset + direction * page).clamp(0.0, reach);
+        ui.data_mut(|data| data.insert_temp(glide_id, (offset, to, time)));
+        ui.ctx().request_repaint();
+    }
 }
 
 /// A wrapping grid of cards.
 pub fn grid(ui: &mut Ui, add_contents: impl FnOnce(&mut Ui)) {
     ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(CARD_GAP / 2.0, CARD_GAP);
+        ui.spacing_mut().item_spacing = Vec2::splat(CARD_GAP);
         add_contents(ui);
     });
 }
@@ -1390,13 +1738,13 @@ pub fn error_row(ui: &mut Ui, app: &mut App, message: &str, retry: Option<Page>)
 }
 
 pub fn empty_state(ui: &mut Ui, palette: &Palette, icon: Icon, title: &str, body: &str) {
-    ui.add_space(48.0);
+    ui.add_space(56.0);
     ui.vertical_centered(|ui| {
-        theme::icon(ui, icon, 40.0, palette.dim);
-        ui.add_space(8.0);
-        theme::text(ui, title, theme::semibold(16.0), palette.text);
+        theme::icon(ui, icon, 34.0, palette.accent);
+        ui.add_space(14.0);
+        theme::title(ui, title, 22.0, palette.text);
         ui.add_space(2.0);
-        theme::text(ui, body, theme::regular(13.5), palette.secondary);
+        theme::text(ui, body, theme::regular(14.0), palette.secondary);
     });
 }
 
@@ -1442,25 +1790,45 @@ pub fn wheel_notches(ui: &Ui, response: &egui::Response) -> i32 {
     notches as i32
 }
 
-/// A thin horizontal slider whose handle appears on hover, for seeking and
-/// volume. `value` is 0..=1.
-pub fn thin_slider(
+pub enum SliderKind<'a> {
+    /// a line that is drawn as the song goes by: a wave while it plays,
+    /// lying flat while it rests.
+    Seek {
+        live: bool,
+    },
+    Volume,
+    /// the volume as a row of bars, each standing as high as its part of
+    /// the sound.
+    Meter {
+        levels: &'a [f32],
+    },
+}
+
+pub const SLIDER_HEIGHT: f32 = 20.0;
+pub const METER_HEIGHT: f32 = 40.0;
+
+pub fn slider(
     ui: &mut Ui,
     palette: &Palette,
     id: egui::Id,
     value: f32,
     width: f32,
-    accent: Color32,
-    wheel_step: Option<f32>,
+    kind: SliderKind<'_>,
 ) -> SliderEvent {
-    let (rect, response) = ui.allocate_exact_size(vec2(width, 16.0), Sense::click_and_drag());
+    let height = match kind {
+        SliderKind::Meter { .. } => METER_HEIGHT,
+        _ => SLIDER_HEIGHT,
+    };
+    let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click_and_drag());
     let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
     let dragging_value = ui.data(|data| data.get_temp::<f32>(id));
     let pointer_value = response
         .interact_pointer_pos()
         .map(|pos| ((pos.x - rect.left()) / rect.width()).clamp(0.0, 1.0));
     let mut event = SliderEvent::None;
-    if (response.drag_started() || response.dragged())
+    // preview on press, before egui's click-or-drag movement threshold, and
+    // keep following a held press.
+    if (response.is_pointer_button_down_on() || response.drag_started() || response.dragged())
         && let Some(v) = pointer_value
     {
         ui.data_mut(|data| data.insert_temp(id, v));
@@ -1473,12 +1841,13 @@ pub fn thin_slider(
     } else if response.clicked()
         && let Some(v) = pointer_value
     {
+        ui.data_mut(|data| data.remove::<f32>(id));
         event = SliderEvent::Committed(v);
     }
-    if let Some(step) = wheel_step {
+    if !matches!(kind, SliderKind::Seek { .. }) {
         let notches = wheel_notches(ui, &response);
         if notches != 0 {
-            event = SliderEvent::Committed((value + step * notches as f32).clamp(0.0, 1.0));
+            event = SliderEvent::Committed((value + 0.05 * notches as f32).clamp(0.0, 1.0));
         }
     }
     let shown = match &event {
@@ -1488,29 +1857,78 @@ pub fn thin_slider(
     };
     if ui.is_rect_visible(rect) {
         let active = response.hovered() || response.dragged() || dragging_value.is_some();
-        let bar = Rect::from_center_size(rect.center(), vec2(rect.width(), 4.0));
-        let track_color = if palette.dark {
-            Color32::from_white_alpha(50)
-        } else {
-            Color32::from_black_alpha(40)
-        };
-        ui.painter().rect_filled(bar, 2.0, track_color);
-        let filled = Rect::from_min_max(
-            bar.min,
-            pos2(bar.left() + bar.width() * shown.clamp(0.0, 1.0), bar.max.y),
-        );
-        let fill = if active { accent } else { palette.text };
-        ui.painter().rect_filled(filled, 2.0, fill);
-        if active {
-            ui.painter()
-                .circle_filled(pos2(filled.right(), bar.center().y), 6.0, palette.text);
+        let swell = ui
+            .ctx()
+            .animate_bool_with_time(id.with("swell"), active, 0.12);
+        let progress = shown.clamp(0.0, 1.0);
+        let painter = ui.painter();
+        match kind {
+            SliderKind::Seek { live } => {
+                let waving = ui
+                    .ctx()
+                    .animate_bool_with_time(id.with("waving"), live, 0.5);
+                let height = 3.4 * waving + 0.8 * swell;
+                let thickness = 3.0;
+                let head = rect.left() + width * progress;
+                let y = rect.center().y;
+                let ahead = Rect::from_min_max(
+                    pos2((head + 7.0).min(rect.right()), y - thickness / 2.0),
+                    pos2(rect.right(), y + thickness / 2.0),
+                );
+                painter.rect_filled(ahead, thickness / 2.0, palette.accent.gamma_multiply(0.24));
+                let played = head - 7.0 - rect.left();
+                if played > 1.0 {
+                    let steps = (played / 2.0).ceil() as usize;
+                    let points = (0..=steps)
+                        .map(|step| {
+                            let along = played * step as f32 / steps as f32;
+                            // it settles onto the line at either end.
+                            let ease = (along.min(played - along) / 12.0).min(1.0);
+                            let turn = along / 17.0 * std::f32::consts::TAU;
+                            pos2(rect.left() + along, y + turn.sin() * height * ease)
+                        })
+                        .collect();
+                    painter.add(egui::Shape::line(
+                        points,
+                        Stroke::new(thickness, palette.accent),
+                    ));
+                }
+                let cursor = Rect::from_center_size(pos2(head, y), vec2(4.0, 15.0 + 3.0 * swell));
+                painter.rect_filled(cursor, 2, palette.text);
+            }
+            SliderKind::Volume => {
+                let thickness = 4.0 + 2.0 * swell;
+                let mut bar = Rect::from_center_size(rect.center(), vec2(width, thickness));
+                painter.rect_filled(bar, thickness / 2.0, palette.accent.gamma_multiply(0.24));
+                bar.set_width(width * progress);
+                painter.rect_filled(
+                    bar,
+                    thickness / 2.0,
+                    palette.text.gamma_multiply(0.8 + 0.2 * swell),
+                );
+            }
+            SliderKind::Meter { levels } => {
+                let pitch = width / levels.len() as f32;
+                let thick = (pitch * 0.5).clamp(2.0, 5.0);
+                let rest = thick + 2.0 * swell;
+                for (index, level) in levels.iter().enumerate() {
+                    let x = rect.left() + pitch * (index as f32 + 0.5);
+                    let tall = rest + (rect.height() - rest) * level;
+                    let bar = Rect::from_center_size(pos2(x, rect.center().y), vec2(thick, tall));
+                    // the bar the volume ends on is lit in part.
+                    let lit = (progress * levels.len() as f32 - index as f32).clamp(0.0, 1.0);
+                    let ink = palette.accent.gamma_multiply(egui::lerp(0.24..=1.0, lit));
+                    painter.rect_filled(bar, thick / 2.0, ink);
+                }
+            }
         }
     }
     event
 }
 
-/// A tab-like chip row: returns the newly selected index, if any.
-pub fn chips<T: PartialEq + Copy>(
+/// A row of choices in the shape of the navigation pill: the chosen one is
+/// a raised chip. It wraps when a side sheet narrows the page.
+pub fn tabs<T: PartialEq + Copy>(
     ui: &mut Ui,
     palette: &Palette,
     options: &[(T, &str)],
@@ -1518,9 +1936,20 @@ pub fn chips<T: PartialEq + Copy>(
 ) -> Option<T> {
     let mut selected = None;
     ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing.x = 8.0;
+        ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
         for (value, label) in options {
-            if theme::soft_button(ui, palette, None, label, *value == current).clicked() {
+            let active = *value == current;
+            let font = theme::semibold(14.0);
+            let text = ui
+                .painter()
+                .layout_no_wrap((*label).into(), font, Color32::PLACEHOLDER);
+            let (rect, response) =
+                ui.allocate_exact_size(vec2(text.size().x + 30.0, 38.0), Sense::click());
+            let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+            let ink = theme::chip(ui, palette, rect, &response, active);
+            ui.painter()
+                .galley(rect.center() - text.size() / 2.0, text, ink);
+            if response.clicked() {
                 selected = Some(*value);
             }
         }
@@ -1528,7 +1957,7 @@ pub fn chips<T: PartialEq + Copy>(
     selected
 }
 
-/// A text field with a leading search icon.
+/// A text field with a leading search icon, on a tonal veil.
 pub fn search_field(
     ui: &mut Ui,
     palette: &Palette,
@@ -1537,31 +1966,33 @@ pub fn search_field(
     hint: &str,
     width: f32,
 ) -> egui::Response {
-    let height = 34.0;
+    let height = 38.0;
+    let radius = 19;
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     let has_focus = ui.memory(|memory| memory.has_focus(id));
+    let corner = CornerRadius::same(radius);
     let fill = if has_focus {
         palette.surface_hover
     } else {
         palette.surface
     };
-    ui.painter().rect_filled(rect, height / 2.0, fill);
+    ui.painter().rect_filled(rect, corner, fill);
     if has_focus {
         ui.painter().rect_stroke(
             rect,
-            height / 2.0,
-            Stroke::new(1.5, palette.text.gamma_multiply(0.6)),
+            corner,
+            Stroke::new(1.5, palette.accent),
             egui::StrokeKind::Inside,
         );
     }
     let icon_rect =
-        Rect::from_center_size(pos2(rect.left() + 18.0, rect.center().y), Vec2::splat(16.0));
+        Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), Vec2::splat(15.0));
     Icon::Search
-        .image(palette.secondary, 16.0)
+        .image(palette.secondary, 15.0)
         .paint_at(ui, icon_rect);
     let field_rect = Rect::from_min_max(
-        pos2(rect.left() + 34.0, rect.top() + 1.0),
-        pos2(rect.right() - 30.0, rect.bottom() - 1.0),
+        pos2(rect.left() + 38.0, rect.top() + 1.0),
+        pos2(rect.right() - 32.0, rect.bottom() - 1.0),
     );
     let mut child = ui.new_child(
         UiBuilder::new()
@@ -1593,7 +2024,7 @@ pub fn search_field(
     );
     if !text.is_empty() {
         let clear_rect = Rect::from_center_size(
-            pos2(rect.right() - 17.0, rect.center().y),
+            pos2(rect.right() - 19.0, rect.center().y),
             Vec2::splat(24.0),
         );
         let mut clear = ui.new_child(
@@ -1604,7 +2035,7 @@ pub fn search_field(
         if theme::icon_button(
             &mut clear,
             Icon::X,
-            15.0,
+            13.0,
             palette.secondary,
             palette.text,
             "Clear",
@@ -1620,7 +2051,7 @@ pub fn search_field(
 
 /// A toggle drawn as a switch.
 pub fn switch(ui: &mut Ui, palette: &Palette, on: &mut bool) -> egui::Response {
-    let size = vec2(40.0, 22.0);
+    let size = vec2(44.0, 26.0);
     let (rect, mut response) = ui.allocate_exact_size(size, Sense::click());
     if response.clicked() {
         *on = !*on;
@@ -1634,11 +2065,40 @@ pub fn switch(ui: &mut Ui, palette: &Palette, on: &mut bool) -> egui::Response {
         );
         ui.painter()
             .rect_filled(rect, rect.height() / 2.0, Color32::from(fill));
-        let knob_x = egui::lerp(rect.left() + 11.0..=rect.right() - 11.0, t);
+        let knob = pos2(
+            egui::lerp(rect.left() + 13.0..=rect.right() - 13.0, t),
+            rect.center().y,
+        );
         ui.painter()
-            .circle_filled(pos2(knob_x, rect.center().y), 8.0, Color32::WHITE);
+            .circle_filled(knob + vec2(0.0, 1.0), 11.0, Color32::from_black_alpha(40));
+        ui.painter().circle_filled(knob, 11.0, Color32::WHITE);
     }
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// A titled group of settings on one soft sheet.
+pub fn section(
+    ui: &mut egui::Ui,
+    palette: &Palette,
+    title: &str,
+    add_contents: impl FnOnce(&mut egui::Ui),
+) {
+    ui.add_space(26.0);
+    theme::title(ui, title, SECTION_SIZE, palette.text);
+    ui.add_space(12.0);
+    egui::Frame::new()
+        .fill(palette.surface)
+        .corner_radius(CornerRadius::same(theme::RADIUS_PANE))
+        .inner_margin(egui::Margin {
+            left: 24,
+            right: 24,
+            top: 22,
+            bottom: 12,
+        })
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            add_contents(ui);
+        });
 }
 
 /// A labelled row in a settings section.
@@ -1649,17 +2109,34 @@ pub fn setting_row(
     description: &str,
     control: impl FnOnce(&mut Ui),
 ) {
+    if ui.available_width() < 560.0 {
+        theme::text(ui, label, theme::semibold(14.5), palette.text);
+        if !description.is_empty() {
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(description)
+                        .font(theme::regular(13.5))
+                        .color(palette.secondary),
+                )
+                .wrap(),
+            );
+        }
+        ui.add_space(8.0);
+        ui.horizontal_wrapped(control);
+        ui.add_space(16.0);
+        return;
+    }
     ui.horizontal(|ui| {
         ui.vertical(|ui| {
             // A frame can arrive before the window has its size (a fullscreen
             // request on Wayland answers a frame late), so never go negative.
             ui.set_width((ui.available_width() - 260.0).max(0.0));
-            theme::text(ui, label, theme::medium(14.0), palette.text);
+            theme::text(ui, label, theme::semibold(14.5), palette.text);
             if !description.is_empty() {
                 ui.add(
                     egui::Label::new(
                         egui::RichText::new(description)
-                            .font(theme::regular(12.5))
+                            .font(theme::regular(13.5))
                             .color(palette.secondary),
                     )
                     .wrap(),
@@ -1668,5 +2145,5 @@ pub fn setting_row(
         });
         ui.with_layout(Layout::right_to_left(Align::Center), control);
     });
-    ui.add_space(10.0);
+    ui.add_space(14.0);
 }

@@ -13,8 +13,8 @@ marketplace, and a UI direction the upstream maintainer does not want. Read
   period; imperative capitalized commit subjects ("Count the fork's own work
   as 0.3.0"); tests live in the same file, in the same voice.
 - **Before finishing anything**: `cargo fmt`, `cargo clippy --all-targets
-  --features demo -- -D warnings`, and `cargo test` (197 tests + 1 ignored
-  live-network test) all green.
+  --features demo -- -D warnings`, and `cargo test` all green. The live-network
+  test remains ignored during the ordinary suite.
 - **UI verification** is by screenshot:
   `cargo run --release --features demo -- --demo --demo-page <page> --demo-shot out.png`
   then look at the PNG.
@@ -34,13 +34,15 @@ marketplace, and a UI direction the upstream maintainer does not want. Read
 | `src/plugins/host.rs` | The wasmi sandbox: fuel, memory cap, the two-step `plan`/`fulfil` ABI, the `{"miss":true}` convention, domain-enforced fetching |
 | `src/plugins/manager.rs` | Installed plugins, **provider chains** (per-kind ordered fallback lists), install/remove, cache keys |
 | `src/plugins/catalog.rs` | The `woofer://install` resolver: registry fetch, slug lookup, sha256 check |
-| `src/ui/` | One file per page/panel; `theme.rs` is the design system (Palette, Lucide icons, buttons) |
+| `src/ui/` | One file per page/panel; `backdrop.rs` paints the room (the playing cover, blurred) and dissolves page edges under glass |
+| `src/theme.rs` | The design system: Palette (glass, rim, veil), Phosphor icons, glass and ink buttons, display type |
+| `src/updates.rs` | Is there a newer release, which file fits this copy, and what the checksums say; `updates/install.rs` downloads, verifies, swaps and relaunches |
 | `src/settings.rs` | The one JSON settings file; `SessionState` for restore |
 | `src/paths.rs` | Platform directories + the one-time `fastpotify` → `woofer` migration |
 | `src/single_instance.rs` | The control socket: `woofer next`, `woofer nowplaying`, … |
 | `src/demo.rs` | Sample data, `--demo-page/--demo-show/--demo-shot`, and the headless render test |
 | `plugins/sdk` | `woofer-plugin-sdk`: `register_plugin!` macro + offline wasmi test harness |
-| `plugins/translate`, `plugins/romanize` | The two official provider crates; their reviewed Wasm is published separately in the catalog |
+| `plugins/*` | The SDK and official provider crates; reviewed Wasm is published separately in the catalog |
 | `docs/plugins.md` | The whole plugin design (ABI, arities, sandbox limits, marketplace) |
 | `docs/dev/decisions.md` | Every decision, dated |
 | `docs/dev/release-plan.md` | How the verified v0.4.0 assets become a public release, then Homebrew / AUR / winget entries |
@@ -54,7 +56,7 @@ cargo test --features demo # adds the headless render of every page
 cargo test --lib plugins -- --ignored --nocapture   # LIVE Google round-trip through both plugins
 ```
 
-Rebuilding a plugin (only after editing `plugins/*`), then submitting the
+Rebuilding a plugin (only after editing its crate), then submitting the
 resulting module to the catalog repo's `plugins/<id>/plugin.wasm` with its
 `registry.json` digest:
 
@@ -62,7 +64,7 @@ resulting module to the catalog repo's `plugins/<id>/plugin.wasm` with its
 rustup target add wasm32-unknown-unknown
 cd plugins/translate && cargo build --release --target wasm32-unknown-unknown
 # the artifact is target/wasm32-unknown-unknown/release/woofer_plugin_translate.wasm
-# same for romanize; both plugins' harness tests run with plain `cargo test` in their crate
+# use the same command in any provider crate; its harness runs with plain `cargo test`
 # do not copy these artifacts into assets/; the app ships no plugin modules
 ```
 
@@ -96,11 +98,12 @@ cd plugins/translate && cargo build --release --target wasm32-unknown-unknown
 
 ## The gotchas that cost someone time
 
-- **Demo mode reads your real `session.json`** (`last_page` restores a real
-  artist page and renders "Loading…"). Always pass `--demo-page` explicitly.
+- **Demo mode uses a disposable profile**, including its window persistence,
+  and never reads or saves your real session. Always pass `--demo-page`
+  explicitly to make screenshot intent clear.
 - **Nothing plugin-shaped ships in the binary.** The built-in engines are
-  the fallback; the two official plugins live in the catalog repo, whose
-  digests must match their wasm after every rebuild.
+  the fallback; published providers live in the catalog repo, whose digests
+  must match their wasm after every rebuild.
 - **wasmi is pinned to 0.31 in two places** (the app's Cargo.toml and the
   SDK's harness dev-dependency). Bump both together.
 - **ABI v1**: exports `memory, alloc, dealloc, abi_version, manifest,
@@ -116,9 +119,9 @@ cd plugins/translate && cargo build --release --target wasm32-unknown-unknown
   builds and verifies assets, while a second dispatch from that tag with
   `publish=true` is the only path that creates the public GitHub release.
   Check the Actions tab after either run.
-- The docs folder is now a VitePress site published at the repository Pages
-  path; the legacy Jekyll files remain only as source material while the
-  catalog website is maintained separately.
+- The docs folder is a VitePress site published at the repository Pages path.
+  usewoofer.com is the `woofer-plugins` repository on its own: a push to its
+  `main` goes live, and its `vercel.json` sends older docs addresses to Pages.
 - In zsh, `$VAR` does not word-split, and `sed` via `xargs` hangs on empty
   input (reads stdin) — pipe through `grep … | xargs …` carefully.
 

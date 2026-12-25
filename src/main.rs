@@ -33,7 +33,7 @@ struct Cli {
     demo_page: Option<String>,
 
     /// Extra demo surfaces: a comma-separated list of `queue`, `devices`,
-    /// `shortcuts`, `create`, `install`, `light`, `focus`.
+    /// `shortcuts`, `create`, `install`, `update`, `light`, `focus`.
     #[cfg(feature = "demo")]
     #[arg(long)]
     demo_show: Option<String>,
@@ -51,6 +51,17 @@ struct Cli {
     #[cfg(feature = "demo")]
     #[arg(long, value_name = "MS", default_value_t = 6000)]
     demo_shot_delay: u64,
+
+    /// Point, click, and type before the shot, such as
+    /// `click 640 400, move 700 420, wheel -3, key Tab`. In points.
+    #[cfg(feature = "demo")]
+    #[arg(long, value_name = "STEPS", value_parser = demo_input)]
+    demo_input: Option<DemoInput>,
+
+    /// Open the demo window at this size instead, such as `760x520`.
+    #[cfg(feature = "demo")]
+    #[arg(long, value_name = "WxH", value_parser = window_size)]
+    demo_size: Option<[f32; 2]>,
 
     /// A `woofer://install?plugin=…` link the OS opened with Woofer.
     /// Forwarded to the running instance, or honoured by this launch.
@@ -122,6 +133,66 @@ enum Control {
     },
     /// Bring the window of the running instance forward
     Show,
+    /// Develop a plugin: check a module, or run it through the real sandbox
+    #[command(subcommand)]
+    Plugin(PluginCommand),
+}
+
+/// The plugin author's loop. Neither command installs or caches anything.
+#[derive(Debug, clap::Subcommand)]
+enum PluginCommand {
+    /// Load a module the way an install would and print its manifest
+    Check { wasm: std::path::PathBuf },
+    /// Ask a module one question and print every request, log line, and the answer
+    Run {
+        wasm: std::path::PathBuf,
+        /// The provider kind to ask: lyrics, translate, or romanize
+        #[arg(long, default_value = "translate")]
+        kind: String,
+        /// The language to translate into
+        #[arg(long, default_value = "en")]
+        target: String,
+        /// A setting as key=value; repeat for more
+        #[arg(long = "set", value_name = "KEY=VALUE", value_parser = setting_pair)]
+        settings: Vec<(String, String)>,
+        /// The lines to ask about; for lyrics: artist, title, album, duration_ms
+        #[arg(required = true)]
+        lines: Vec<String>,
+    },
+}
+
+fn setting_pair(text: &str) -> Result<(String, String), String> {
+    text.split_once('=')
+        .map(|(key, value)| (key.trim().to_string(), value.to_string()))
+        .ok_or_else(|| format!("{text:?} is not KEY=VALUE"))
+}
+
+fn run_plugin_command(command: PluginCommand) -> i32 {
+    use woofer::plugins::dev;
+    match command {
+        PluginCommand::Check { wasm } => dev::check(&wasm),
+        PluginCommand::Run {
+            wasm,
+            kind,
+            target,
+            settings,
+            mut lines,
+        } => {
+            // lyrics always takes four fields; fill what was left out.
+            if kind == "lyrics" {
+                lines.resize(4, String::new());
+            }
+            dev::run(
+                &wasm,
+                &dev::RunArgs {
+                    kind: &kind,
+                    target: &target,
+                    lines: &lines,
+                    settings: &settings,
+                },
+            )
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, clap::ValueEnum)]
@@ -151,6 +222,7 @@ fn run_control(control: Control) -> i32 {
     let verb = match control {
         Control::PlayPause => "playpause".to_owned(),
         Control::Play => "play".to_owned(),
+        Control::Plugin(_) => unreachable!("plugin commands never reach the running instance"),
         Control::Pause => "pause".to_owned(),
         Control::Next => "next".to_owned(),
         Control::Previous => "previous".to_owned(),
@@ -184,26 +256,37 @@ fn run_control(control: Control) -> i32 {
         Control::NowPlaying { .. } => "nowplaying".to_owned(),
         Control::Show => "show".to_owned(),
     };
-    match single_instance::send(&verb) {
-        Ok(single_instance::Reply::Ok) => 0,
+    let printed = match single_instance::send(&verb) {
+        Ok(single_instance::Reply::Ok) => return 0,
         Ok(single_instance::Reply::NowPlaying(snapshot)) => {
             if raw {
-                println!("{snapshot}");
+                format!("{snapshot}\n")
             } else {
-                println!("{}", format_now_playing(&snapshot));
+                format!("{}\n", format_now_playing(&snapshot))
             }
-            0
         }
         Ok(single_instance::Reply::Devices(snapshot)) => {
             if raw {
-                println!("{snapshot}");
+                format!("{snapshot}\n")
             } else {
-                print!("{}", format_devices(&snapshot));
+                format_devices(&snapshot)
             }
-            0
         }
         Err(error) => {
             eprintln!("Woofer is not running, or predates remote control: {error}");
+            return 1;
+        }
+    };
+    write_reply(&mut std::io::stdout().lock(), &printed)
+}
+
+#[cfg(any(not(target_os = "linux"), test))]
+fn write_reply(out: &mut impl std::io::Write, text: &str) -> i32 {
+    match out.write_all(text.as_bytes()).and_then(|()| out.flush()) {
+        Ok(()) => 0,
+        Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => 0,
+        Err(error) => {
+            eprintln!("cannot print the reply: {error}");
             1
         }
     }
@@ -273,14 +356,73 @@ fn main() -> eframe::Result<()> {
     let cli = Cli::parse();
     // A control launch is a client, not a second app: talk to the running
     // instance and exit before touching the log file it is writing to.
+    if let Some(Control::Plugin(command)) = cli.control {
+        std::process::exit(run_plugin_command(command));
+    }
     if let Some(control) = cli.control {
         std::process::exit(run_control(control));
     }
+    #[cfg(feature = "demo")]
+    let demo = cli.demo || cli.demo_shot.is_some();
+    // The application (audio engine, Web API, MPRIS, tray) outlives any
+    // window. Closing to the tray destroys the window and this loop creates
+    // a new one when the tray or MPRIS asks for it. Plain window lifecycle,
+    // portable across desktops.
+    let waker = backend::Waker::default();
+
+    // This comes before the log file is opened, which would wipe the one the
+    // running instance is writing.
+    //
+    // A second launch surfaces the instance already running instead of
+    // starting a rival one. Held for the lifetime of the process.
+    #[cfg(feature = "demo")]
+    let guarded = !demo;
+    #[cfg(not(feature = "demo"))]
+    let guarded = true;
+
+    // A deep link landing on a second launch is forwarded to the instance
+    // already running, and this one exits. Nobody answering means this
+    // launch is the one the OS meant: fall through and honour the link.
+    // Linux has no control socket, so there a second launch can only
+    // surface the running instance; the link waits for a cold start.
+    #[cfg(not(target_os = "linux"))]
+    if guarded && let Some(url) = cli.deep_link.as_deref() {
+        let forwarded = single_instance::send(&format!("url {url}"))
+            .is_ok_and(|reply| matches!(reply, single_instance::Reply::Ok));
+        if forwarded {
+            eprintln!("handed {url} to the running instance");
+            return Ok(());
+        }
+    }
+
+    let instance = if guarded {
+        match single_instance::acquire(&waker) {
+            single_instance::Outcome::Only(guard) => Some(guard),
+            single_instance::Outcome::Surfaced => {
+                eprintln!("Woofer is already running; asked it to show its window");
+                return Ok(());
+            }
+        }
+    } else {
+        None
+    };
+
     let default_filter = if cli.verbose {
         "info,librespot=info,woofer=debug"
     } else {
         "warn,woofer=info"
     };
+    #[cfg(feature = "demo")]
+    let dirs = if demo {
+        demo_dirs()
+    } else if let Some(port) = woofer::updates::install::rehearsal_port() {
+        // the real sign-in must not be used here, and the version an update
+        // starts has to find the same folder again.
+        demo_dirs_in(std::env::temp_dir().join(format!("woofer-rehearsal-{port}")))
+    } else {
+        paths::AppDirs::discover()
+    };
+    #[cfg(not(feature = "demo"))]
     let dirs = paths::AppDirs::discover();
     let dirs_ready = dirs.ensure();
     let mut logger =
@@ -302,55 +444,15 @@ fn main() -> eframe::Result<()> {
     if let Some(name) = cli.device_name {
         settings.device_name = name;
     }
-
-    // The application (audio engine, Web API, MPRIS, tray) outlives any
-    // window. Closing to the tray destroys the window and this loop creates
-    // a new one when the tray or MPRIS asks for it. Plain window lifecycle,
-    // portable across desktops.
-    let waker = backend::Waker::default();
-
-    // A second launch surfaces the instance already running instead of
-    // starting a rival one. Held for the lifetime of the process.
     #[cfg(feature = "demo")]
-    let demo = cli.demo || cli.demo_shot.is_some();
-    #[cfg(feature = "demo")]
-    let guarded = !demo;
-    #[cfg(not(feature = "demo"))]
-    let guarded = true;
-
-    // A deep link landing on a second launch is forwarded to the instance
-    // already running, and this one exits. Nobody answering means this
-    // launch is the one the OS meant: fall through and honour the link.
-    // Linux has no control socket, so there a second launch can only
-    // surface the running instance; the link waits for a cold start.
-    #[cfg(not(target_os = "linux"))]
-    if guarded && let Some(url) = cli.deep_link.as_deref() {
-        let forwarded = single_instance::send(&format!("url {url}"))
-            .is_ok_and(|reply| matches!(reply, single_instance::Reply::Ok));
-        if forwarded {
-            log::info!("handed {url} to the running instance");
-            return Ok(());
-        }
-    }
-
-    let instance = if guarded {
-        match single_instance::acquire(&waker) {
-            single_instance::Outcome::Only(guard) => Some(guard),
-            single_instance::Outcome::Surfaced => {
-                log::info!("Woofer is already running; asked it to show its window");
-                return Ok(());
-            }
-        }
-    } else {
-        None
-    };
+    let demo_storage = dirs.config.join("egui.ron");
 
     // A capture run is a throwaway process next to the real one: no tray
     // icon of its own, and no second MPRIS service to fight over media keys.
     #[allow(unused_mut)]
     let mut options = app::AppOptions::default();
     #[cfg(feature = "demo")]
-    if cli.demo_shot.is_some() {
+    if demo {
         options = app::AppOptions {
             media_controls: false,
             tray: false,
@@ -378,6 +480,8 @@ fn main() -> eframe::Result<()> {
         path,
         due: std::time::Instant::now() + std::time::Duration::from_millis(cli.demo_shot_delay),
         asked: false,
+        input: cli.demo_input.clone().unwrap_or_default(),
+        stepped: None,
     });
     let slot = std::sync::Arc::new(std::sync::Mutex::new(Some(app)));
 
@@ -391,7 +495,20 @@ fn main() -> eframe::Result<()> {
             MiniWindow::wanted(guard.as_ref().expect("application state present"))
         };
         #[cfg(feature = "demo")]
-        let options = native_options(shot.is_some() && mini.is_none(), mini);
+        let options = {
+            let mut options = native_options(shot.is_some() && mini.is_none(), mini);
+            if let Some(size) = cli.demo_size {
+                options.viewport = options
+                    .viewport
+                    .with_inner_size(size)
+                    .with_fullscreen(false);
+            }
+            if demo {
+                options.persist_window = false;
+                options.persistence_path = Some(demo_storage.clone());
+            }
+            options
+        };
         #[cfg(not(feature = "demo"))]
         let options = native_options(false, mini);
         eframe::run_native(
@@ -449,15 +566,16 @@ fn main() -> eframe::Result<()> {
             .expect("application state present")
             .window_gone();
         loop {
-            {
+            let due = {
                 let mut guard = slot.lock().unwrap_or_else(|p| p.into_inner());
                 let app = guard.as_mut().expect("application state present");
                 app.background_frame(&headless);
                 if app.quit_requested || app.wants_show {
                     break;
                 }
-            }
-            woofer::tray::idle(std::time::Duration::from_millis(150));
+                app.headless_wait()
+            };
+            woofer::tray::idle(due, &waker);
         }
         let quit = {
             let guard = slot.lock().unwrap_or_else(|p| p.into_inner());
@@ -471,10 +589,37 @@ fn main() -> eframe::Result<()> {
         }
     }
 
-    if let Some(mut app) = slot.lock().unwrap_or_else(|p| p.into_inner()).take() {
+    let ended = slot.lock().unwrap_or_else(|p| p.into_inner()).take();
+    let relaunch = ended.and_then(|mut app| {
         app.shutdown();
+        app.updater.finish()
+    });
+    if let Some(relaunch) = relaunch {
+        // the tray, the media controls and the instance guard are given up
+        // by now, so the new version can have them.
+        drop(instance);
+        relaunch.run();
     }
     Ok(())
+}
+
+#[cfg(feature = "demo")]
+fn demo_dirs() -> paths::AppDirs {
+    // demo plays and settings must never touch or migrate the real profile.
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    demo_dirs_in(std::env::temp_dir().join(format!("woofer-demo-{}-{nonce}", std::process::id())))
+}
+
+#[cfg(feature = "demo")]
+fn demo_dirs_in(root: std::path::PathBuf) -> paths::AppDirs {
+    paths::AppDirs {
+        config: root.join("config"),
+        state: root.join("state"),
+        cache: root.join("cache"),
+    }
 }
 
 /// Every log line goes to stderr and to the log file.
@@ -539,6 +684,13 @@ impl MiniWindow {
 
 const fn main_window_decorated(on_windows: bool) -> bool {
     !on_windows
+}
+
+#[cfg(feature = "demo")]
+fn window_size(text: &str) -> Result<[f32; 2], String> {
+    let (width, height) = text.split_once('x').ok_or("expected WIDTHxHEIGHT")?;
+    let side = |side: &str| side.parse::<f32>().map_err(|error| error.to_string());
+    Ok([side(width)?, side(height)?])
 }
 
 fn native_options(fullscreen: bool, mini: Option<MiniWindow>) -> eframe::NativeOptions {
@@ -620,6 +772,82 @@ struct Shot {
     path: std::path::PathBuf,
     due: std::time::Instant,
     asked: bool,
+    /// What is left of `--demo-input`, one entry to a beat.
+    input: DemoInput,
+    stepped: Option<std::time::Instant>,
+}
+
+#[cfg(feature = "demo")]
+type DemoInput = std::collections::VecDeque<egui::Event>;
+
+/// Between two of the demo's own inputs, and after the last of them, so
+/// what they open has time to arrive.
+#[cfg(feature = "demo")]
+const DEMO_BEAT: std::time::Duration = std::time::Duration::from_millis(80);
+#[cfg(feature = "demo")]
+const DEMO_REST: std::time::Duration = std::time::Duration::from_millis(900);
+
+#[cfg(feature = "demo")]
+fn demo_input(text: &str) -> Result<DemoInput, String> {
+    use egui::{Event, Modifiers, PointerButton, pos2};
+    let mut events = DemoInput::new();
+    let modifiers = Modifiers::NONE;
+    for step in text.split(',').map(str::trim) {
+        let mut words = step.split_whitespace();
+        let verb = words.next().unwrap_or_default();
+        let rest: Vec<&str> = words.collect();
+        let number = |index: usize| {
+            let word = rest.get(index).copied().unwrap_or_default();
+            word.parse::<f32>()
+                .map_err(|_| format!("`{step}` needs a number"))
+        };
+        let button = match verb {
+            "move" => None,
+            "click" => Some(PointerButton::Primary),
+            "right" => Some(PointerButton::Secondary),
+            "wheel" => {
+                events.push_back(Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Line,
+                    delta: egui::vec2(0.0, number(0)?),
+                    phase: egui::TouchPhase::Move,
+                    modifiers,
+                });
+                continue;
+            }
+            "key" => {
+                let name = rest.first().copied().unwrap_or_default();
+                let key = egui::Key::from_name(name).ok_or(format!("no key `{name}`"))?;
+                for pressed in [true, false] {
+                    events.push_back(Event::Key {
+                        key,
+                        physical_key: None,
+                        pressed,
+                        repeat: false,
+                        modifiers,
+                    });
+                }
+                continue;
+            }
+            "type" => {
+                events.push_back(Event::Text(rest.join(" ")));
+                continue;
+            }
+            _ => return Err(format!("no step `{verb}`")),
+        };
+        let pos = pos2(number(0)?, number(1)?);
+        events.push_back(Event::PointerMoved(pos));
+        for pressed in [true, false] {
+            if let Some(button) = button {
+                events.push_back(Event::PointerButton {
+                    pos,
+                    button,
+                    pressed,
+                    modifiers,
+                });
+            }
+        }
+    }
+    Ok(events)
 }
 
 #[cfg(feature = "demo")]
@@ -633,7 +861,9 @@ impl Shell {
         // asked for: art still has to load and the request has to be issued.
         ctx.request_repaint();
 
-        if !shot.asked && std::time::Instant::now() >= shot.due {
+        let settled =
+            shot.input.is_empty() && shot.stepped.is_none_or(|at| at.elapsed() >= DEMO_REST);
+        if !shot.asked && settled && std::time::Instant::now() >= shot.due {
             ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::default()));
             shot.asked = true;
         }
@@ -667,6 +897,33 @@ impl Shell {
 }
 
 impl eframe::App for Shell {
+    /// Plays `--demo-input` once the art has arrived. The real pointer
+    /// is left out from then on, wherever it happens to be.
+    #[cfg(feature = "demo")]
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
+        let Some(shot) = self.shot.as_mut() else {
+            return;
+        };
+        if shot.input.is_empty() && shot.stepped.is_none() {
+            return;
+        }
+        raw.focused = true;
+        raw.events.retain(|event| {
+            !matches!(
+                event,
+                egui::Event::PointerMoved(_) | egui::Event::PointerGone
+            )
+        });
+        let now = std::time::Instant::now();
+        if now >= shot.due
+            && shot.stepped.is_none_or(|at| now - at >= DEMO_BEAT)
+            && let Some(event) = shot.input.pop_front()
+        {
+            raw.events.push(event);
+            shot.stepped = Some(now);
+        }
+    }
+
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         if let Some(app) = self.app.as_mut() {
             #[cfg(target_os = "macos")]
@@ -780,6 +1037,55 @@ fn app_icon() -> egui::IconData {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_closed_pipe_ends_a_reply_quietly() {
+        struct Failing(std::io::ErrorKind, bool);
+        impl std::io::Write for Failing {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                if self.1 {
+                    Ok(bytes.len())
+                } else {
+                    Err(self.0.into())
+                }
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Err(self.0.into())
+            }
+        }
+        for flush in [false, true] {
+            assert_eq!(
+                write_reply(
+                    &mut Failing(std::io::ErrorKind::BrokenPipe, flush),
+                    "playing\n"
+                ),
+                0
+            );
+        }
+        assert_eq!(
+            write_reply(
+                &mut Failing(std::io::ErrorKind::PermissionDenied, false),
+                "playing\n"
+            ),
+            1
+        );
+        let mut buffer = Vec::new();
+        assert_eq!(write_reply(&mut buffer, "playing\n"), 0);
+        assert_eq!(buffer, b"playing\n");
+    }
+
+    #[cfg(feature = "demo")]
+    #[test]
+    fn demo_profiles_start_fresh_under_the_temporary_directory() {
+        let first = demo_dirs();
+        let second = demo_dirs();
+        assert!(first.config.starts_with(std::env::temp_dir()));
+        assert_eq!(first.config.parent(), first.state.parent());
+        assert_eq!(first.config.parent(), first.cache.parent());
+        assert_ne!(first.config, second.config);
+        assert!(!first.settings_file().exists());
+        assert!(!first.session_file().exists());
+    }
 
     /// The OS hands a deep link over as a plain argv, right after the
     /// program name. It must parse as the positional and never be

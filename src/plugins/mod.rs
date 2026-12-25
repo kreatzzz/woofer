@@ -10,6 +10,7 @@
 //! come from.
 
 pub mod catalog;
+pub mod dev;
 pub mod host;
 pub mod manager;
 
@@ -22,6 +23,13 @@ pub const ABI_VERSION: i32 = 1;
 /// The capability prefix every provider plugin must claim, followed by the
 /// kind it answers: `lyrics`, `translate`, or `romanize`.
 pub const PROVIDER_CAPABILITY: &str = "provider:";
+
+pub fn provider_kind(capability: &str) -> Option<&str> {
+    match capability.strip_prefix(PROVIDER_CAPABILITY)? {
+        kind @ ("lyrics" | "translate" | "romanize") => Some(kind),
+        _ => None,
+    }
+}
 
 /// Who a plugin is, as its manifest says it. The host-side copy is the
 /// source of truth: the allowlisted domains are the ones the user saw when
@@ -37,9 +45,130 @@ pub struct PluginManifest {
     pub capabilities: Vec<String>,
     pub domains: Vec<String>,
     pub homepage: String,
+    /// Options the user can set, handed to every run as `"settings"`.
+    pub settings: Vec<PluginSetting>,
+}
+
+/// The most settings one plugin may ask the user about.
+pub const MAX_SETTINGS: usize = 12;
+
+pub type Options = std::collections::BTreeMap<String, String>;
+
+/// One option a plugin offers: a key the run sees, a label the user sees,
+/// and what kind of control draws it. Values always travel as strings —
+/// `"true"`/`"false"` for a toggle, one of `options` for a choice.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PluginSetting {
+    pub key: String,
+    pub label: String,
+    pub description: String,
+    #[serde(rename = "type")]
+    pub kind: SettingKind,
+    pub options: Vec<String>,
+    pub default: String,
+}
+
+/// How a setting is drawn. A `secret` is masked on screen; it is still
+/// stored in the settings file, so it suits API keys, not passwords.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SettingKind {
+    #[default]
+    Text,
+    Secret,
+    Toggle,
+    Choice,
+}
+
+impl PluginSetting {
+    fn validate(&self) -> Result<(), String> {
+        let key_ok = !self.key.is_empty()
+            && self.key.len() <= 32
+            && self.key.chars().all(|character| {
+                character.is_ascii_lowercase() || character.is_ascii_digit() || character == '_'
+            });
+        if !key_ok {
+            return Err(format!(
+                "the setting key {:?} is not a short snake_case name",
+                self.key
+            ));
+        }
+        if self.label.trim().is_empty() || self.label.len() > 60 {
+            return Err(format!("the setting {} needs a short label", self.key));
+        }
+        match self.kind {
+            SettingKind::Choice if self.options.is_empty() => {
+                Err(format!("the choice setting {} offers no options", self.key))
+            }
+            SettingKind::Choice
+                if !self.default.is_empty() && !self.options.contains(&self.default) =>
+            {
+                Err(format!(
+                    "the default of {} is not one of its options",
+                    self.key
+                ))
+            }
+            SettingKind::Toggle if !matches!(self.default.as_str(), "" | "true" | "false") => Err(
+                format!("the toggle {} defaults to neither true nor false", self.key),
+            ),
+            _ => Ok(()),
+        }
+    }
+
+    fn accepts(&self, value: &str) -> bool {
+        match self.kind {
+            SettingKind::Choice => self.options.iter().any(|option| option == value),
+            SettingKind::Toggle => matches!(value, "true" | "false"),
+            SettingKind::Text | SettingKind::Secret => true,
+        }
+    }
+
+    /// The value a run sees when the user has set nothing.
+    pub fn default_value(&self) -> String {
+        match self.kind {
+            SettingKind::Toggle if self.default.is_empty() => "false".to_string(),
+            SettingKind::Choice if self.default.is_empty() => {
+                self.options.first().cloned().unwrap_or_default()
+            }
+            _ => self.default.clone(),
+        }
+    }
 }
 
 impl PluginManifest {
+    // fail fast on spelling mistakes in the authoring cli. the app can recover
+    // from an invalid saved value by taking that setting's default instead.
+    pub fn checked_options(&self, supplied: &Options) -> Result<Options, String> {
+        for (key, value) in supplied {
+            let Some(setting) = self.settings.iter().find(|setting| setting.key == *key) else {
+                return Err(format!("unknown setting {key} for {}", self.id));
+            };
+            if !setting.accepts(value) {
+                let allowed = match setting.kind {
+                    SettingKind::Toggle => "true or false".to_owned(),
+                    _ => setting.options.join(", "),
+                };
+                return Err(format!("invalid setting {key}, expected one of {allowed}"));
+            }
+        }
+        Ok(self.options(Some(supplied)))
+    }
+
+    pub fn options(&self, saved: Option<&Options>) -> Options {
+        self.settings
+            .iter()
+            .map(|setting| {
+                let value = saved
+                    .and_then(|values| values.get(&setting.key))
+                    .filter(|value| setting.accepts(value))
+                    .cloned()
+                    .unwrap_or_else(|| setting.default_value());
+                (setting.key.clone(), value)
+            })
+            .collect()
+    }
+
     /// Reads a manifest, refusing what this host cannot load: unreadable
     /// JSON, no id, no capabilities, or an API it does not speak.
     pub fn parse(text: &str) -> Result<Self, String> {
@@ -67,6 +196,20 @@ impl PluginManifest {
             .any(|capability| capability.trim().is_empty())
         {
             return Err("the manifest claims an empty capability".to_string());
+        }
+        if self.settings.len() > MAX_SETTINGS {
+            return Err(format!(
+                "the manifest asks for more than {MAX_SETTINGS} settings"
+            ));
+        }
+        for (index, setting) in self.settings.iter().enumerate() {
+            setting.validate()?;
+            if self.settings[..index]
+                .iter()
+                .any(|earlier| earlier.key == setting.key)
+            {
+                return Err(format!("the manifest repeats the setting {}", setting.key));
+            }
         }
         Ok(())
     }
@@ -147,8 +290,14 @@ mod tests {
                     .to_string(),
                 None => panic!("the {id} plugin claims no capability"),
             };
-            let found =
-                runtime.block_on(host::run_translation(&wasm, &manifest, &kind, "en", &input));
+            let found = runtime.block_on(host::run_translation_with_options(
+                &wasm,
+                &manifest,
+                &kind,
+                "en",
+                &input,
+                manifest.options(None),
+            ));
             let translation = found.expect("the plugin answers").expect("not a miss");
             let own = match kind.as_str() {
                 "translate" => &translation.translated,
@@ -167,6 +316,46 @@ mod tests {
         let text = r#"{"id":"x","api":2,"capabilities":["provider:translate"]}"#;
         let error = PluginManifest::parse(text).unwrap_err();
         assert!(error.contains("plugin API 2"));
+    }
+
+    #[test]
+    fn settings_are_read_and_checked() {
+        let base = |settings: &str| {
+            format!(
+                r#"{{"id":"x","api":1,"capabilities":["provider:translate"],"settings":{settings}}}"#
+            )
+        };
+        let manifest = PluginManifest::parse(&base(
+            r#"[{"key":"api_key","label":"API key","type":"secret"},
+                {"key":"style","label":"Style","type":"choice","options":["formal","casual"]},
+                {"key":"fast","label":"Fast","type":"toggle"}]"#,
+        ))
+        .unwrap();
+        assert_eq!(manifest.settings[0].kind, SettingKind::Secret);
+        assert_eq!(manifest.settings[1].default_value(), "formal");
+        assert_eq!(manifest.settings[2].default_value(), "false");
+
+        let values = Options::from([("style".into(), "casual".into())]);
+        let resolved = manifest.checked_options(&values).unwrap();
+        assert_eq!(resolved["style"], "casual");
+        assert_eq!(resolved["fast"], "false");
+        for key in ["style", "fast", "typo"] {
+            let invalid = Options::from([(key.into(), "private-value".into())]);
+            let error = manifest.checked_options(&invalid).unwrap_err();
+            assert!(error.contains(key) && !error.contains("private-value"));
+            assert_eq!(manifest.options(Some(&invalid)), manifest.options(None));
+        }
+
+        for bad in [
+            r#"[{"key":"Bad Key","label":"x"}]"#,
+            r#"[{"key":"k","label":""}]"#,
+            r#"[{"key":"k","label":"x","type":"choice"}]"#,
+            r#"[{"key":"k","label":"x","type":"choice","options":["a"],"default":"b"}]"#,
+            r#"[{"key":"k","label":"x","type":"toggle","default":"yes"}]"#,
+            r#"[{"key":"k","label":"x"},{"key":"k","label":"y"}]"#,
+        ] {
+            assert!(PluginManifest::parse(&base(bad)).is_err(), "{bad}");
+        }
     }
 
     #[test]

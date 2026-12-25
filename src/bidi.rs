@@ -19,7 +19,7 @@ use std::borrow::Cow;
 use std::sync::Arc;
 
 use egui::text::LayoutJob;
-use egui::{Align, Align2, Color32, FontId, Galley, Painter, Pos2, Rect, pos2};
+use egui::{Align, Color32, FontId, Galley, Painter, Pos2, Rect, pos2};
 use unicode_bidi::{BidiClass, BidiInfo, bidi_class};
 
 /// The character that marks a cut.
@@ -43,15 +43,6 @@ pub fn is_rtl(text: &str) -> bool {
     false
 }
 
-/// The edge the text should hug.
-pub fn halign_for(text: &str) -> Align {
-    if is_rtl(text) {
-        Align::RIGHT
-    } else {
-        Align::LEFT
-    }
-}
-
 /// `text` as the engine should receive it: every right-to-left line with
 /// its words reordered. Text that needs no change comes back borrowed.
 pub fn display_text(text: &str) -> Cow<'_, str> {
@@ -67,15 +58,6 @@ pub fn display_text(text: &str) -> Cow<'_, str> {
             .collect::<Vec<_>>()
             .join("\n"),
     )
-}
-
-/// The reordered text, or `None` when `text` can be used as it is. Saves a
-/// copy where the caller already owns a `String`.
-pub fn reorder(text: &str) -> Option<String> {
-    match display_text(text) {
-        Cow::Owned(owned) => Some(owned),
-        Cow::Borrowed(_) => None,
-    }
 }
 
 /// One line. Punctuation, digits, and an ellipsis marking a cut keep the
@@ -226,7 +208,8 @@ pub fn galley_pos(rect: Rect, galley: &Galley) -> Pos2 {
 }
 
 /// Paints one line of text centred on `y`, starting at `left`, or ending at
-/// `right` when it reads right to left. Returns the painted rect.
+/// `right` when it reads right to left. A line too long for the space between
+/// them ends in an ellipsis. Returns the painted rect.
 pub fn paint_line(
     painter: &Painter,
     left: f32,
@@ -236,17 +219,20 @@ pub fn paint_line(
     font: FontId,
     color: Color32,
 ) -> Rect {
-    if is_rtl(text) {
-        painter.text(
-            pos2(right, y),
-            Align2::RIGHT_CENTER,
-            display_text(text),
-            font,
-            color,
-        )
+    let width = (right - left).max(0.0);
+    let galley = if is_rtl(text) {
+        layout(painter, text, font, color, width, 1, Some(ELLIPSIS))
     } else {
-        painter.text(pos2(left, y), Align2::LEFT_CENTER, text, font, color)
-    }
+        let mut job = LayoutJob::simple_singleline(text.to_owned(), font, color);
+        job.wrap = egui::text::TextWrapping::truncate_at_width(width);
+        painter.layout_job(job)
+    };
+    let half = galley.size().y / 2.0;
+    let line = Rect::from_min_max(pos2(left, y - half), pos2(right, y + half));
+    let at = galley_pos(line, &galley);
+    let painted = galley.rect.translate(at.to_vec2());
+    painter.galley(at, galley, color);
+    painted
 }
 
 #[cfg(test)]
@@ -307,14 +293,6 @@ mod tests {
             "السماء في غيوم\nHello world\nبالعالم مرحبا"
         );
         assert!(matches!(display_text("Hello\nworld"), Cow::Borrowed(_)));
-        assert_eq!(reorder("Hello world"), None);
-        assert_eq!(reorder("غيوم في").as_deref(), Some("في غيوم"));
-    }
-
-    #[test]
-    fn halign() {
-        assert_eq!(halign_for("غيوم"), Align::RIGHT);
-        assert_eq!(halign_for("Hello"), Align::LEFT);
     }
 
     /// Words fill rows up to the width, and a cut ends the last row.

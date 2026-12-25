@@ -1,129 +1,323 @@
-//! The now-playing bar along the bottom of the window.
+//! the player: one pill floating at the foot of the window, always in the
+//! colour of what is playing. it reads left to right as a sentence would:
+//! what you can do, what is on, what goes with it.
 
-use egui::{Align, Frame, Layout, Margin, Rect, Sense, UiBuilder, Vec2, pos2, vec2};
+use std::ops::RangeInclusive;
+
+use egui::{Align, Color32, Layout, Rect, Sense, UiBuilder, Vec2, pos2, vec2};
 
 use crate::app::{App, NowPlaying};
 use crate::model::{Action, Page};
 use crate::player::RepeatMode;
-use crate::theme::{self, Icon};
+use crate::theme::{self, Icon, Palette};
 use crate::util;
 
-use super::widgets::{SliderEvent, thin_slider};
+use super::widgets::{self, SliderEvent, SliderKind, slider};
 
-pub fn show(app: &mut App, ui: &mut egui::Ui) {
+const HEIGHT: f32 = 68.0;
+const FOOT: f32 = 14.0;
+const COVER: f32 = 48.0;
+const MAX_WIDTH: f32 = 860.0;
+
+/// Paints the player over the pages spanning `span`, after they have laid
+/// out, so it sits above them and takes the clicks that land on it.
+pub fn show(app: &mut App, root: &mut egui::Ui, span: RangeInclusive<f32>) {
+    let screen = root.ctx().content_rect();
+    let room = span.end() - span.start();
+    let width = (room - 28.0).clamp(0.0, MAX_WIDTH);
+    let center = (span.start() + span.end()) / 2.0;
+    let body = Rect::from_min_size(
+        pos2(center - width / 2.0, screen.bottom() - FOOT - HEIGHT),
+        vec2(width, HEIGHT),
+    );
+    let mut ui = root.new_child(
+        UiBuilder::new()
+            .id_salt("player")
+            .max_rect(body)
+            .layout(Layout::left_to_right(Align::Center)),
+    );
+    ui.set_clip_rect(body.expand(60.0));
+    let ui = &mut ui;
+    // claim the whole pill first, so a click between its controls never
+    // reaches the row underneath.
+    ui.interact(body, ui.id().with("ground"), Sense::click());
+
+    let house = app.palette;
+    app.palette = super::playing_palette(app, ui.ctx());
     let palette = app.palette;
-    egui::Panel::bottom("player-bar")
-        .exact_size(theme::PLAYER_BAR_HEIGHT)
-        .resizable(false)
-        .show_separator_line(false)
-        .frame(
-            Frame::new()
-                .fill(palette.panel)
-                .inner_margin(Margin::symmetric(16, 0)),
-        )
-        .show(ui, |ui| {
-            let rect = ui.max_rect();
-            ui.painter().hline(
-                rect.x_range(),
-                rect.top() + 0.5,
-                egui::Stroke::new(1.0, palette.outline),
-            );
-            let now = app.now_playing();
-            let width = rect.width();
-            let side = (width * 0.3).clamp(200.0, 420.0);
-            let cy = rect.center().y;
-            let left = Rect::from_min_max(rect.min, pos2(rect.left() + side, rect.bottom()));
-            let center = Rect::from_min_max(
-                pos2(rect.left() + side, rect.top()),
-                pos2(rect.right() - side, rect.bottom()),
-            );
+    ui.painter().add(
+        egui::epaint::Shadow {
+            offset: [0, 10],
+            blur: 32,
+            spread: 0,
+            color: palette.shadow,
+        }
+        .as_shape(body, HEIGHT / 2.0),
+    );
+    ui.painter().rect_filled(body, HEIGHT / 2.0, palette.window);
 
-            // egui's cross-axis centring is unreliable across nested layouts of
-            // mixed heights, so each region is placed in an explicit band that
-            // is sized to its content and centred on the bar's midline.
-            now_playing_block(app, ui, left, now.as_ref());
-
-            transport(app, ui, now.as_ref(), center);
-
-            let right_band =
-                Rect::from_min_size(pos2(rect.right() - side, cy - 15.0), vec2(side, 30.0));
-            let mut right_ui = ui.new_child(
-                UiBuilder::new()
-                    .max_rect(right_band)
-                    .layout(Layout::right_to_left(Align::Center)),
-            );
-            extras(app, &mut right_ui, now.as_ref());
-        });
+    let now = app.now_playing();
+    // the ends drop their quieter tools as the pill narrows; the song in
+    // the middle takes whatever is left.
+    let modes = width >= 760.0;
+    let tools = match width {
+        w if w >= 700.0 => 5,
+        w if w >= 520.0 => 4,
+        _ => 2,
+    };
+    let left = body.left() + 14.0;
+    let after = transport(app, ui, now.as_ref(), pos2(left, body.center().y), modes);
+    let tools_width = tools as f32 * TOOL;
+    let tools_rect = Rect::from_min_max(
+        pos2(body.right() - 16.0 - tools_width, body.top()),
+        pos2(body.right() - 16.0, body.bottom()),
+    );
+    let song = Rect::from_min_max(
+        pos2(after + 16.0, body.top()),
+        pos2(tools_rect.left() - 14.0, body.bottom()),
+    );
+    playing(app, ui, now.as_ref(), song);
+    let mut tools_ui = ui.new_child(
+        UiBuilder::new()
+            .id_salt("playback-tools")
+            .max_rect(tools_rect)
+            .layout(Layout::left_to_right(Align::Center)),
+    );
+    extras(app, &mut tools_ui, now.as_ref(), tools);
+    app.palette = house;
 }
 
-fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option<&NowPlaying>) {
-    let palette = app.palette;
-    let cy = region.center().y;
-    let cover_rect = Rect::from_min_size(pos2(region.left() + 4.0, cy - 28.0), Vec2::splat(56.0));
+const TOOL: f32 = 34.0;
 
+/// One glyph of the player in a cell of fixed width, so nothing beside it
+/// moves when it changes.
+fn glyph(
+    ui: &mut egui::Ui,
+    palette: &Palette,
+    rect: Rect,
+    icon: Icon,
+    size: f32,
+    color: Color32,
+    tooltip: &str,
+) -> egui::Response {
+    let mut cell = ui.new_child(
+        UiBuilder::new()
+            .id_salt(("glyph", rect.left() as i32))
+            .max_rect(rect)
+            .layout(Layout::centered_and_justified(egui::Direction::LeftToRight)),
+    );
+    theme::icon_button(&mut cell, icon, size, color, palette.text, tooltip)
+}
+
+pub(super) const PREVIOUS_TIP: &str =
+    super::keys::platform_shortcut("Previous (Ctrl+←)", "Previous (Cmd+←)");
+pub(super) const NEXT_TIP: &str = super::keys::platform_shortcut("Next (Ctrl+→)", "Next (Cmd+→)");
+
+/// The ground under a mode that is on. On a tinted page the accent and the
+/// quiet ink are too close to tell apart by themselves.
+pub(super) fn mode_ground(ui: &egui::Ui, palette: &Palette, at: egui::Pos2, radius: f32) {
+    ui.painter()
+        .circle_filled(at, radius, palette.surface_active);
+}
+
+/// The modes say how they stand, since a tint alone is easy to miss.
+pub(super) fn shuffle_tip(on: bool) -> &'static str {
+    if on {
+        "Shuffle is on (S)"
+    } else {
+        "Shuffle is off (S)"
+    }
+}
+
+pub(super) fn repeat_look(mode: RepeatMode) -> (Icon, &'static str) {
+    match mode {
+        RepeatMode::Off => (Icon::Repeat, "Repeat is off (R)"),
+        RepeatMode::Context => (Icon::Repeat, "Repeating all (R)"),
+        RepeatMode::Track => (Icon::Repeat1, "Repeating this song (R)"),
+    }
+}
+
+pub(super) fn heart_look(saved: bool) -> (Icon, &'static str) {
+    if saved {
+        (Icon::HeartFilled, "Remove from Liked Songs (B)")
+    } else {
+        (Icon::Heart, "Save to Liked Songs (B)")
+    }
+}
+
+/// The door to the device picker, which opens over whichever of the two
+/// players drew it last. The tooltip names where the sound is.
+pub(super) fn devices_look(app: &App, now: Option<&NowPlaying>) -> (Color32, String) {
+    let elsewhere = now.is_some_and(|now| !now.local);
+    let tip = match now.and_then(|now| now.device_name.as_ref()) {
+        Some(name) => format!("Playing on {name}"),
+        None => "Choose where to play".to_string(),
+    };
+    let ink = if elsewhere {
+        app.palette.accent
+    } else {
+        app.palette.secondary
+    };
+    (ink, tip)
+}
+
+pub(super) fn devices_door(app: &mut App, button: &egui::Response) {
+    button.ctx.data_mut(|data| {
+        data.insert_temp(egui::Id::new(super::devices::BUTTON_RECT_ID), button.rect)
+    });
+    if button.clicked() {
+        app.actions.push(Action::ToggleDevicesPopup);
+    }
+}
+
+/// Previous, play, next, between shuffle and repeat. Answers where it ends.
+fn transport(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    now: Option<&NowPlaying>,
+    from: egui::Pos2,
+    modes: bool,
+) -> f32 {
+    let palette = app.palette;
+    let enabled = now.is_some_and(|now| now.can_control) || app.is_connected();
+    let ink = if enabled { palette.text } else { palette.dim };
+    let mut x = from.x;
+    let mut cell = |width: f32| {
+        let rect = Rect::from_min_size(pos2(x, from.y - 20.0), vec2(width, 40.0));
+        x += width;
+        rect
+    };
+    let mode = |on: bool| if on { palette.accent } else { palette.dim };
+    if modes {
+        let on = now.is_some_and(|now| now.shuffle);
+        let icon = Icon::Shuffle;
+        let tip = shuffle_tip(on);
+        let cell = cell(32.0);
+        if on {
+            mode_ground(ui, &palette, cell.center(), 16.0);
+        }
+        if glyph(ui, &palette, cell, icon, 17.0, mode(on), tip).clicked() {
+            app.actions.push(Action::ToggleShuffle);
+        }
+    }
+    let back = Icon::SkipBackFilled;
+    if glyph(ui, &palette, cell(38.0), back, 19.0, ink, PREVIOUS_TIP).clicked() {
+        app.actions.push(Action::Previous);
+    }
+    let middle = cell(widgets::PLAY_PILL.x + 8.0);
+    let pill = Rect::from_center_size(middle.center(), widgets::PLAY_PILL);
+    if now.is_some_and(|now| now.loading) || app.any_play_pending() {
+        ui.painter()
+            .rect_filled(pill, pill.height() / 2.0, palette.surface_active);
+        theme::paint_spinner(ui, pill.center(), 22.0, palette.text);
+    } else {
+        let (icon, tooltip) = if now.is_some_and(|now| now.playing) {
+            (Icon::PauseFilled, "Pause (Space)")
+        } else {
+            (Icon::PlayFilled, "Play (Space)")
+        };
+        let id = egui::Id::new("player-play");
+        if theme::play_pill(ui, &palette, pill, id, icon, tooltip).clicked() {
+            app.actions.push(Action::TogglePlay);
+        }
+    }
+    let next = Icon::SkipForwardFilled;
+    if glyph(ui, &palette, cell(38.0), next, 19.0, ink, NEXT_TIP).clicked() {
+        app.actions.push(Action::Next);
+    }
+    if modes {
+        let repeat = now.map(|now| now.repeat).unwrap_or_default();
+        let (icon, tooltip) = repeat_look(repeat);
+        let on = repeat != RepeatMode::Off;
+        let cell = cell(32.0);
+        if on {
+            mode_ground(ui, &palette, cell.center(), 16.0);
+        }
+        if glyph(ui, &palette, cell, icon, 17.0, mode(on), tooltip).clicked() {
+            app.actions.push(Action::CycleRepeat);
+        }
+    }
+    x
+}
+
+/// The song: its cover, which opens the full player, its name and artist on
+/// one line, and beneath them the line it draws as it goes by.
+fn playing(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, zone: Rect) {
+    let palette = app.palette;
+    let cover = Rect::from_min_size(
+        pos2(zone.left(), zone.center().y - COVER / 2.0),
+        Vec2::splat(COVER),
+    );
     let Some(now) = now else {
-        super::widgets::paint_cover(ui, &palette, None, cover_rect, 6.0, Icon::Music);
-        let text_left = cover_rect.right() + 12.0;
-        let text_rect = Rect::from_min_size(
-            pos2(text_left, cy - 17.0),
-            vec2((region.right() - text_left - 8.0).max(40.0), 34.0),
-        );
-        let mut text_ui = ui.new_child(
-            UiBuilder::new()
-                .max_rect(text_rect)
-                .layout(Layout::top_down(Align::Min)),
-        );
-        text_ui.spacing_mut().item_spacing.y = 2.0;
-        theme::text(
-            &mut text_ui,
+        ui.painter().with_clip_rect(zone).text(
+            pos2(zone.left() + 4.0, zone.center().y),
+            egui::Align2::LEFT_CENTER,
             "Nothing playing",
-            theme::medium(14.0),
+            theme::medium(14.5),
             palette.secondary,
-        );
-        theme::text(
-            &mut text_ui,
-            "Pick a song, album, or playlist",
-            theme::regular(12.0),
-            palette.dim,
         );
         return;
     };
-
-    super::widgets::paint_cover(
+    widgets::paint_cover(
         ui,
         &palette,
         now.art_small.as_deref().or(now.art_url.as_deref()),
-        cover_rect,
-        6.0,
+        cover,
+        12.0,
         Icon::Music,
     );
     let cover_response = ui
-        .interact(
-            cover_rect,
-            egui::Id::new("now-playing-cover"),
-            Sense::click(),
-        )
-        .on_hover_cursor(egui::CursorIcon::PointingHand);
-    if cover_response.clicked() {
-        if let Some(id) = &now.album_id {
-            app.actions.push(Action::Open(Page::Album(id.clone())));
-        } else if let Some(id) = &now.show_id {
-            app.actions.push(Action::Open(Page::Show(id.clone())));
-        }
-    }
-    let heart_width = if now.is_episode { 0.0 } else { 42.0 };
-    let text_left = cover_rect.right() + 12.0;
-    let text_width = (region.right() - text_left - heart_width).max(40.0);
-    let text_rect = Rect::from_min_size(pos2(text_left, cy - 18.0), vec2(text_width, 36.0));
-    let info_response = ui.interact(text_rect, egui::Id::new("now-playing-info"), Sense::click());
-    let mut text_ui = ui.new_child(
-        UiBuilder::new()
-            .max_rect(text_rect)
-            .layout(Layout::top_down(Align::Min)),
+        .interact(cover, egui::Id::new("now-playing-cover"), Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text("Open the full player (F)");
+    // under the pointer the cover says what a click will do.
+    let reveal = ui.ctx().animate_bool_with_time(
+        cover_response.id.with("reveal"),
+        cover_response.hovered(),
+        0.12,
     );
-    text_ui.set_clip_rect(text_rect.intersect(ui.clip_rect()));
-    text_ui.spacing_mut().item_spacing.y = 2.0;
-    let title_response = theme::link(&mut text_ui, &now.title, theme::medium(14.0), palette.text);
+    if reveal > 0.0 {
+        ui.painter().rect_filled(
+            cover,
+            12.0,
+            Color32::from_black_alpha((130.0 * reveal) as u8),
+        );
+        theme::paint_icon(
+            ui,
+            Icon::ChevronUp,
+            cover,
+            20.0,
+            Color32::WHITE.gamma_multiply(reveal),
+        );
+    }
+    if cover_response.clicked() {
+        app.actions.push(Action::ToggleStage);
+    }
+    let left = cover.right() + 14.0;
+    if zone.right() - left < 60.0 {
+        return;
+    }
+
+    let line = Rect::from_min_max(
+        pos2(left, zone.center().y - 22.0),
+        pos2(zone.right(), zone.center().y),
+    );
+    let line_response = ui.interact(line, egui::Id::new("now-playing-info"), Sense::click());
+    let mut text = ui.new_child(
+        UiBuilder::new()
+            .id_salt("player-song")
+            .max_rect(line)
+            .layout(Layout::left_to_right(Align::Center)),
+    );
+    text.set_clip_rect(line.intersect(ui.clip_rect()));
+    text.spacing_mut().item_spacing.x = 8.0;
+    // the title may use most of the line, but never pushes the artist out.
+    let title_response = text
+        .scope(|ui| {
+            ui.set_max_width(line.width() * 0.68);
+            theme::link(ui, &now.title, theme::semibold(14.5), palette.text)
+        })
+        .inner;
     if title_response.clicked() {
         if let Some(id) = &now.album_id {
             app.actions.push(Action::Open(Page::Album(id.clone())));
@@ -131,256 +325,71 @@ fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option
             app.actions.push(Action::Open(Page::Show(id.clone())));
         }
     }
-    let subtitle_response = theme::link(
-        &mut text_ui,
+    let artist_response = theme::link(
+        &mut text,
         &now.subtitle,
-        theme::regular(12.0),
+        theme::regular(14.0),
         palette.secondary,
     );
-    if subtitle_response.clicked() {
+    if artist_response.clicked() {
         if let Some(id) = now.artists.first().and_then(|artist| artist.id.clone()) {
             app.actions.push(Action::Open(Page::Artist(id)));
         } else if let Some(id) = &now.show_id {
             app.actions.push(Action::Open(Page::Show(id.clone())));
         }
     }
-    // The playing thing answers the same right-click menu as a table row,
-    // from the cover, the empty space around the words, or the words.
+    // the playing thing answers the same right-click menu as a table row.
     if let Some(item) = app.now_playing_item() {
         for response in [
             &cover_response,
-            &info_response,
+            &line_response,
             &title_response,
-            &subtitle_response,
+            &artist_response,
         ] {
             egui::Popup::context_menu(response)
-                .frame(super::widgets::menu_frame(&palette))
-                .show(|ui| super::widgets::item_menu(ui, app, &item, None, None));
+                .frame(widgets::menu_frame(&palette))
+                .show(|ui| widgets::item_menu(ui, app, &item, None, None));
         }
     }
 
-    if !now.is_episode {
-        let saved = app.is_saved(&now.uri).unwrap_or(false);
-        let (icon, color, tooltip) = if saved {
-            (Icon::HeartFilled, palette.accent, "Remove from Liked Songs")
-        } else {
-            (Icon::Heart, palette.secondary, "Save to Liked Songs")
-        };
-        // Sit the heart just past the actual text, not at the region's far
-        // edge, so it stays visually attached to the title.
-        let natural = {
-            let title =
-                ui.painter()
-                    .layout_no_wrap(now.title.clone(), theme::medium(14.0), palette.text);
-            let subtitle = ui.painter().layout_no_wrap(
-                now.subtitle.clone(),
-                theme::regular(12.0),
-                palette.secondary,
-            );
-            title.size().x.max(subtitle.size().x).min(text_width)
-        };
-        let heart_x = (text_left + natural + 21.0).min(region.right() - 21.0);
-        let heart_rect = Rect::from_center_size(pos2(heart_x, cy), Vec2::splat(30.0));
-        let mut heart_ui = ui.new_child(
-            UiBuilder::new()
-                .max_rect(heart_rect)
-                .layout(Layout::centered_and_justified(egui::Direction::LeftToRight)),
-        );
-        if theme::icon_button(&mut heart_ui, icon, 17.0, color, palette.text, tooltip).clicked() {
-            app.actions.push(Action::ToggleSaved(now.uri.clone()));
-        }
-    }
+    // what is left of the song hangs at the end of its line.
+    const TIME: f32 = 42.0;
+    let rail = Rect::from_min_max(
+        pos2(left, zone.center().y + 2.0),
+        pos2(zone.right() - TIME, zone.center().y + 22.0),
+    );
+    let shown = seek(app, ui, now, rail, egui::Id::new("seek-slider"));
+    ui.painter().text(
+        pos2(zone.right(), rail.center().y),
+        egui::Align2::RIGHT_CENTER,
+        format!(
+            "-{}",
+            util::format_duration_ms(now.duration_ms.saturating_sub(shown))
+        ),
+        theme::medium(12.0),
+        palette.secondary,
+    );
 }
 
-fn transport(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, region: Rect) {
+/// The seek line in `rect`, shared with the stage. Answers the position to
+/// show, which follows the pointer while the line is held.
+pub(super) fn seek(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    now: &NowPlaying,
+    rect: Rect,
+    id: egui::Id,
+) -> u32 {
     let palette = app.palette;
-    // Everything here is placed with explicit rects: egui's implicit rows
-    // centre each widget in the row height known when it is added, which
-    // left earlier icons riding high next to the play disc.
-    //
-    // The buttons row (36) and the progress row (~15, after a 6px gap) form
-    // one cluster, centred as a group in the 88px bar: the buttons sit 8px
-    // above the bar's midline and the progress row 23px below it. Measured
-    // on screen this puts equal breathing room above and beneath the
-    // cluster.
-    let cy = region.center().y - 8.0;
-    let enabled = now.is_some_and(|now| now.can_control) || app.is_connected();
-    let playing = now.is_some_and(|now| now.playing);
-    let loading = now.is_some_and(|now| now.loading);
-    let shuffle = now.is_some_and(|now| now.shuffle);
-    let repeat = now.map(|now| now.repeat).unwrap_or_default();
-    let dim = if enabled {
-        palette.secondary
-    } else {
-        palette.dim
-    };
-
-    // Button widths: icon buttons occupy icon size + 12; the disc is 36.
-    let widths = [29.0, 30.0, 36.0, 30.0, 29.0];
-    let gap = 10.0;
-    let total: f32 = widths.iter().sum::<f32>() + gap * 4.0;
-    let mut x = region.center().x - total / 2.0;
-    let mut slot = |width: f32| {
-        let rect = Rect::from_center_size(pos2(x + width / 2.0, cy), vec2(width, 36.0));
-        x += width + gap;
-        rect
-    };
-    let centered = |ui: &mut egui::Ui, rect: Rect| {
-        ui.new_child(
-            UiBuilder::new()
-                .max_rect(rect)
-                .layout(Layout::centered_and_justified(egui::Direction::LeftToRight)),
-        )
-    };
-
-    let shuffle_color = if shuffle { palette.accent } else { dim };
-    let mut cell = centered(ui, slot(widths[0]));
-    if theme::icon_button(
-        &mut cell,
-        Icon::Shuffle,
-        17.0,
-        shuffle_color,
-        if shuffle {
-            palette.accent_hover
-        } else {
-            palette.text
-        },
-        "Shuffle",
-    )
-    .clicked()
-    {
-        app.actions.push(Action::ToggleShuffle);
-    }
-
-    let mut cell = centered(ui, slot(widths[1]));
-    if theme::icon_button(
-        &mut cell,
-        Icon::SkipBackFilled,
-        18.0,
-        dim,
-        palette.text,
-        "Previous",
-    )
-    .clicked()
-    {
-        app.actions.push(Action::Previous);
-    }
-
-    let disc = slot(widths[2]);
-    if loading || app.any_play_pending() {
-        ui.painter()
-            .circle_filled(disc.center(), 18.0, palette.text);
-        let mut cell = centered(ui, disc);
-        theme::spinner(&mut cell, 22.0, palette.window);
-    } else {
-        let icon = if playing {
-            Icon::PauseFilled
-        } else {
-            Icon::PlayFilled
-        };
-        let hover = if palette.dark {
-            egui::Color32::WHITE
-        } else {
-            palette.text
-        };
-        let mut cell = centered(ui, disc);
-        if theme::circle_button(
-            &mut cell,
-            icon,
-            36.0,
-            palette.text,
-            hover,
-            palette.window,
-            if playing { "Pause" } else { "Play" },
-        )
-        .clicked()
-        {
-            app.actions.push(Action::TogglePlay);
-        }
-    }
-
-    let mut cell = centered(ui, slot(widths[3]));
-    if theme::icon_button(
-        &mut cell,
-        Icon::SkipForwardFilled,
-        18.0,
-        dim,
-        palette.text,
-        "Next",
-    )
-    .clicked()
-    {
-        app.actions.push(Action::Next);
-    }
-
-    let (repeat_icon, repeat_color, tooltip) = match repeat {
-        RepeatMode::Off => (Icon::Repeat, dim, "Repeat"),
-        RepeatMode::Context => (Icon::Repeat, palette.accent, "Repeat one"),
-        RepeatMode::Track => (Icon::Repeat1, palette.accent, "Repeat off"),
-    };
-    let mut cell = centered(ui, slot(widths[4]));
-    if theme::icon_button(
-        &mut cell,
-        repeat_icon,
-        17.0,
-        repeat_color,
-        if repeat == RepeatMode::Off {
-            palette.text
-        } else {
-            palette.accent_hover
-        },
-        tooltip,
-    )
-    .clicked()
-    {
-        app.actions.push(Action::CycleRepeat);
-    }
-
-    // Progress row, just below the buttons (disc bottom + 6px gap + half of
-    // the time text's line height).
-    let row_cy = cy + 31.0;
-    let slider_width = (region.width() - 120.0).clamp(120.0, 620.0);
-    let (position, duration) = now
-        .map(|now| (now.position_ms, now.duration_ms))
-        .unwrap_or((0, 0));
-    let shown_position = match app.seek_preview {
-        Some(fraction) => (fraction * duration as f32) as u32,
-        None => position,
-    };
-    let time_color = if now.is_some() {
-        palette.secondary
-    } else {
-        palette.dim
-    };
-    let slider_left = region.center().x - slider_width / 2.0;
-    ui.painter().text(
-        pos2(slider_left - 8.0, row_cy),
-        egui::Align2::RIGHT_CENTER,
-        util::format_duration_ms(shown_position),
-        theme::regular(11.5),
-        time_color,
-    );
-    let slider_rect =
-        Rect::from_center_size(pos2(region.center().x, row_cy), vec2(slider_width, 16.0));
-    let mut slider_ui = ui.new_child(
-        UiBuilder::new()
-            .max_rect(slider_rect)
-            .layout(Layout::left_to_right(Align::Center)),
-    );
+    let duration = now.duration_ms;
     let fraction = if duration > 0 {
-        position as f32 / duration as f32
+        now.position_ms as f32 / duration as f32
     } else {
         0.0
     };
-    match thin_slider(
-        &mut slider_ui,
-        &palette,
-        egui::Id::new("seek-slider"),
-        fraction,
-        slider_width,
-        palette.accent,
-        None,
-    ) {
+    let mut child = ui.new_child(UiBuilder::new().id_salt(id).max_rect(rect));
+    let kind = SliderKind::Seek { live: now.playing };
+    match slider(&mut child, &palette, id, fraction, rect.width(), kind) {
         SliderEvent::Dragging(value) => app.seek_preview = Some(value),
         SliderEvent::Committed(value) => {
             app.seek_preview = None;
@@ -391,37 +400,94 @@ fn transport(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, region:
         }
         SliderEvent::None => {}
     }
-    ui.painter().text(
-        pos2(slider_left + slider_width + 8.0, row_cy),
-        egui::Align2::LEFT_CENTER,
-        util::format_duration_ms(duration),
-        theme::regular(11.5),
-        time_color,
-    );
+    app.seek_preview.map_or(now.position_ms, |fraction| {
+        (fraction * duration as f32) as u32
+    })
 }
 
-fn extras(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>) {
+/// Save, lyrics, queue, devices, and volume, `count` of them.
+fn extras(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, count: usize) {
     let palette = app.palette;
-    ui.spacing_mut().item_spacing.x = 6.0;
-    let volume = now
-        .map(|now| now.volume_percent)
-        .unwrap_or_else(|| crate::app::volume_to_percent(app.local.volume));
-    let shown = match app.volume_preview {
-        Some(fraction) => (fraction * 100.0).round() as u8,
-        None => volume,
+    let origin = ui.max_rect().left();
+    let cy = ui.max_rect().center().y;
+    let mut index = 0;
+    let mut cell = || {
+        let rect = Rect::from_center_size(
+            pos2(origin + TOOL * (index as f32 + 0.5), cy),
+            Vec2::splat(TOOL),
+        );
+        index += 1;
+        rect
     };
-    match thin_slider(
-        ui,
-        &palette,
-        egui::Id::new("volume-slider"),
-        shown as f32 / 100.0,
-        92.0,
-        palette.accent,
-        Some(0.05),
-    ) {
+    let ink = |on: bool| {
+        if on {
+            palette.accent
+        } else {
+            palette.secondary
+        }
+    };
+    if count >= 4 {
+        let rect = cell();
+        if let Some(now) = now.filter(|now| !now.is_episode) {
+            let saved = app.is_saved(&now.uri).unwrap_or(false);
+            let (icon, tooltip) = heart_look(saved);
+            if glyph(ui, &palette, rect, icon, 18.0, ink(saved), tooltip).clicked() {
+                app.actions.push(Action::ToggleSaved(now.uri.clone()));
+            }
+        }
+    }
+    let on = ink(app.show_lyrics_panel);
+    if glyph(ui, &palette, cell(), Icon::Mic, 18.0, on, "Lyrics (L)").clicked() {
+        app.actions.push(Action::ToggleLyricsPanel);
+    }
+    let on = ink(app.show_queue_panel || matches!(app.page(), Page::Queue));
+    if glyph(ui, &palette, cell(), Icon::ListMusic, 18.0, on, "Queue (Q)").clicked() {
+        app.actions.push(Action::ToggleQueuePanel);
+    }
+    if count >= 4 {
+        let (on, tip) = devices_look(app, now);
+        let devices = glyph(ui, &palette, cell(), Icon::Speaker, 18.0, on, &tip);
+        devices_door(app, &devices);
+    }
+    if count >= 5 {
+        volume(app, ui, now, cell());
+    }
+}
+
+/// The volume in percent, following a drag before it is let go.
+pub fn shown_volume(app: &App, now: Option<&NowPlaying>) -> u8 {
+    match app.volume_preview {
+        Some(fraction) => (fraction * 100.0).round() as u8,
+        None => now
+            .map(|now| now.volume_percent)
+            .unwrap_or_else(|| crate::app::volume_to_percent(app.local.volume)),
+    }
+}
+
+pub fn volume_icon(level: u8) -> Icon {
+    match level {
+        0 => Icon::VolumeX,
+        1..=33 => Icon::Volume,
+        34..=66 => Icon::Volume1,
+        _ => Icon::Volume2,
+    }
+}
+
+/// A slider that sets the volume, drawn as `kind`.
+pub fn volume_slider(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    now: Option<&NowPlaying>,
+    id: egui::Id,
+    width: f32,
+    kind: SliderKind<'_>,
+) {
+    let level = f32::from(shown_volume(app, now)) / 100.0;
+    match slider(ui, &app.palette, id, level, width, kind) {
         SliderEvent::Dragging(value) => {
             app.volume_preview = Some(value);
-            // Local volume is cheap to apply continuously; remote goes on release.
+            // local volume is cheap to apply continuously; remote goes on
+            // release.
             if now.is_none_or(|now| now.local) {
                 app.actions
                     .push(Action::PreviewVolume((value * 100.0).round() as u8));
@@ -434,75 +500,54 @@ fn extras(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>) {
         }
         SliderEvent::None => {}
     }
-    let volume_icon = match shown {
-        0 => Icon::VolumeX,
-        1..=33 => Icon::Volume,
-        34..=66 => Icon::Volume1,
-        _ => Icon::Volume2,
-    };
-    if theme::icon_button(
+}
+
+/// The volume: a glyph that shows the level, turns with the wheel, and
+/// opens a slider when pressed.
+fn volume(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, rect: Rect) {
+    let palette = app.palette;
+    let shown = shown_volume(app, now);
+    let tip = format!("Volume {shown}%");
+    let button = glyph(
         ui,
-        volume_icon,
+        &palette,
+        rect,
+        volume_icon(shown),
         18.0,
         palette.secondary,
-        palette.text,
-        if shown == 0 { "Unmute" } else { "Mute" },
-    )
-    .clicked()
-    {
-        app.actions.push(Action::ToggleMute);
-    }
-    ui.add_space(4.0);
-    let remote = now.is_some_and(|now| !now.local);
-    let devices = theme::icon_button(
-        ui,
-        Icon::Speaker,
-        18.0,
-        if remote {
-            palette.accent
-        } else {
-            palette.secondary
-        },
-        palette.text,
-        "Connect to a device",
+        &tip,
     );
-    ui.ctx().data_mut(|data| {
-        data.insert_temp(egui::Id::new(super::devices::BUTTON_RECT_ID), devices.rect)
-    });
-    if devices.clicked() {
-        app.actions.push(Action::ToggleDevicesPopup);
+    let notches = widgets::wheel_notches(ui, &button);
+    if notches != 0 {
+        let level = (i32::from(shown) + 5 * notches).clamp(0, 100);
+        app.actions.push(Action::SetVolume(level as u8));
     }
-    let queue_open = app.show_queue_panel || matches!(app.page(), Page::Queue);
-    if theme::icon_button(
-        ui,
-        Icon::ListVideo,
-        18.0,
-        if queue_open {
-            palette.accent
-        } else {
-            palette.secondary
-        },
-        palette.text,
-        "Queue",
-    )
-    .clicked()
-    {
-        app.actions.push(Action::ToggleQueuePanel);
-    }
-    if theme::icon_button(
-        ui,
-        Icon::Mic,
-        18.0,
-        if app.show_lyrics_panel {
-            palette.accent
-        } else {
-            palette.secondary
-        },
-        palette.text,
-        "Lyrics",
-    )
-    .clicked()
-    {
-        app.actions.push(Action::ToggleLyricsPanel);
-    }
+    egui::Popup::menu(&button)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .align(egui::RectAlign::TOP_END)
+        .gap(22.0)
+        .frame(widgets::menu_frame(&palette).corner_radius(26))
+        .show(|ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                let tip = if shown == 0 { "Unmute (M)" } else { "Mute (M)" };
+                let ink = palette.secondary;
+                if theme::icon_button(ui, volume_icon(shown), 18.0, ink, palette.text, tip)
+                    .clicked()
+                {
+                    app.actions.push(Action::ToggleMute);
+                }
+                let id = egui::Id::new("volume-slider");
+                volume_slider(app, ui, now, id, 150.0, SliderKind::Volume);
+                ui.add_sized(
+                    vec2(30.0, 20.0),
+                    egui::Label::new(
+                        egui::RichText::new(shown.to_string())
+                            .font(theme::semibold(13.0))
+                            .color(palette.text),
+                    )
+                    .selectable(false),
+                );
+            });
+        });
 }

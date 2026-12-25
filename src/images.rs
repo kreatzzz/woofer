@@ -3,26 +3,31 @@
 //! [`ArtLoader`] plugs into egui's image pipeline as a bytes loader for
 //! `http(s)` URIs, so every view simply asks for `ui.image(url)`. The first
 //! request for a URL starts a background download (or a disk-cache read);
-//! until it lands egui shows a placeholder. Entries that no view has drawn
-//! for a while are evicted so a long browsing session does not accumulate
-//! textures without bound.
+//! until it lands egui shows a placeholder. Past a budget the covers that
+//! were on screen longest ago are let go, so a long browsing session does not
+//! accumulate textures without bound.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use egui::load::{Bytes, BytesLoadResult, BytesLoader, BytesPoll, LoadError};
 use sha1::{Digest, Sha1};
 
-const STALE_AFTER: Duration = Duration::from_secs(150);
+/// How much artwork to hold, counted as egui holds it: decoded, and once more
+/// as a texture. Several full pages of covers fit, so nothing on screen is ever
+/// thrown away and fetched back.
+const HELD_BYTES: usize = 128 * 1024 * 1024;
 const MAX_ART_BYTES: usize = 8 * 1024 * 1024;
-
 enum Entry {
     Pending,
     Ready {
         bytes: Arc<[u8]>,
+        /// When it was last on screen.
         last_used: Instant,
+        /// What it takes up in all.
+        held: usize,
     },
     Failed(String),
 }
@@ -57,22 +62,25 @@ impl ArtLoader {
         self.inner.fetch(url).await
     }
 
-    /// Drops artwork no view has drawn recently, freeing bytes and textures.
-    pub fn evict_stale(&self, ctx: &egui::Context) {
-        let stale: Vec<String> = {
+    /// Lets go of the artwork seen longest ago once there is more than
+    /// `HELD_BYTES` of it, and of failures, so they are tried again.
+    pub fn evict(&self, ctx: &egui::Context) {
+        let mut letting_go = Vec::new();
+        {
             let entries = self.inner.entries.lock().unwrap_or_else(|p| p.into_inner());
-            entries
-                .iter()
-                .filter_map(|(url, entry)| match entry {
-                    Entry::Ready { last_used, .. } if last_used.elapsed() > STALE_AFTER => {
-                        Some(url.clone())
-                    }
-                    Entry::Failed(_) => Some(url.clone()),
-                    _ => None,
-                })
-                .collect()
-        };
-        for url in stale {
+            let mut ready = Vec::new();
+            for (url, entry) in entries.iter() {
+                match entry {
+                    Entry::Ready {
+                        last_used, held, ..
+                    } => ready.push((url.clone(), *last_used, *held)),
+                    Entry::Failed(_) => letting_go.push(url.clone()),
+                    Entry::Pending => {}
+                }
+            }
+            letting_go.extend(over_budget(ready, HELD_BYTES));
+        }
+        for url in letting_go {
             ctx.forget_image(&url);
         }
     }
@@ -104,6 +112,31 @@ impl ArtLoader {
     }
 }
 
+/// Which artwork to let go of so the rest fits `budget`, oldest first.
+fn over_budget(mut held: Vec<(String, Instant, usize)>, budget: usize) -> Vec<String> {
+    let mut total: usize = held.iter().map(|(_, _, size)| size).sum();
+    held.sort_by_key(|(_, last_used, _)| *last_used);
+    held.into_iter()
+        .take_while(|(_, _, size)| {
+            let over = total > budget;
+            total -= size;
+            over
+        })
+        .map(|(url, ..)| url)
+        .collect()
+}
+
+/// What a picture takes up while shown: its file, its pixels, and its texture.
+/// `None` when it is not a picture. Only the header is read.
+fn size_held(bytes: &[u8]) -> Option<usize> {
+    let (width, height) = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?
+        .into_dimensions()
+        .ok()?;
+    Some(bytes.len() + 2 * 4 * width as usize * height as usize)
+}
+
 impl Inner {
     fn cache_path(&self, url: &str) -> PathBuf {
         let digest = Sha1::digest(url.as_bytes());
@@ -133,9 +166,11 @@ impl Inner {
         .ok()
         .flatten();
         let bytes: Vec<u8> = match cached {
-            Some(bytes) if !bytes.is_empty() => bytes,
+            // a file that is no picture (a cut-off write, an error page) would
+            // otherwise hide its cover for good.
+            Some(bytes) if size_held(&bytes).is_some() => bytes,
             _ => {
-                let response = self
+                let mut response = self
                     .http
                     .get(url)
                     .send()
@@ -144,15 +179,19 @@ impl Inner {
                 if !response.status().is_success() {
                     return Err(format!("artwork request failed: {}", response.status()));
                 }
-                let bytes = response.bytes().await.map_err(|error| error.to_string())?;
-                if bytes.len() > MAX_ART_BYTES {
-                    return Err("artwork is too large".to_string());
+                let mut bytes = Vec::new();
+                while let Some(chunk) = response.chunk().await.map_err(|error| error.to_string())? {
+                    if bytes.len() + chunk.len() > MAX_ART_BYTES {
+                        return Err("artwork is too large".to_string());
+                    }
+                    bytes.extend_from_slice(&chunk);
                 }
-                let bytes = bytes.to_vec();
                 let write_path = path.clone();
                 let payload = bytes.clone();
                 self.runtime.spawn_blocking(move || {
-                    let temporary = write_path.with_extension("part");
+                    // two loads of one cover must not write the same file.
+                    let temporary =
+                        write_path.with_extension(format!("{:x}.part", rand::random::<u32>()));
                     if std::fs::write(&temporary, &payload).is_ok() {
                         let _ = std::fs::rename(&temporary, &write_path);
                     }
@@ -167,9 +206,9 @@ impl Inner {
         let loader = Arc::clone(self);
         let ctx = ctx.clone();
         self.runtime.spawn(async move {
-            let result = loader.fetch(&url).await;
-            let entry = match result {
+            let entry = match loader.fetch(&url).await {
                 Ok(bytes) => Entry::Ready {
+                    held: size_held(&bytes).unwrap_or(bytes.len()),
                     bytes,
                     last_used: Instant::now(),
                 },
@@ -196,7 +235,9 @@ impl BytesLoader for ArtLoader {
         }
         let mut entries = self.inner.entries.lock().unwrap_or_else(|p| p.into_inner());
         match entries.get_mut(uri) {
-            Some(Entry::Ready { bytes, last_used }) => {
+            Some(Entry::Ready {
+                bytes, last_used, ..
+            }) => {
                 *last_used = Instant::now();
                 Ok(BytesPoll::Ready {
                     size: None,
@@ -249,38 +290,87 @@ impl BytesLoader for ArtLoader {
 /// light surface: the most common saturated hue, with its lightness pulled
 /// into a range that still reads as a background.
 pub fn accent_color(bytes: &[u8]) -> Option<[u8; 3]> {
+    const HUES: usize = 24;
     let decoded = image::load_from_memory(bytes).ok()?;
     let small = decoded.thumbnail(48, 48).to_rgb8();
-    let mut buckets: HashMap<(u8, u8, u8), (u64, [u64; 3])> = HashMap::new();
+    // colour votes by hue, so a little sky outweighs a lot of fog: what is
+    // left of a mostly grey cover is still its own colour.
+    let mut hues = [[0.0_f32; 4]; HUES];
+    let mut plain = [0.0_f32; 4];
     for pixel in small.pixels() {
-        let [r, g, b] = pixel.0;
-        let (max, min) = (r.max(g).max(b) as f32, r.min(g).min(b) as f32);
-        let saturation = if max == 0.0 { 0.0 } else { (max - min) / max };
+        let [r, g, b] = pixel.0.map(f32::from);
+        let (max, min) = (r.max(g).max(b), r.min(g).min(b));
+        let chroma = (max - min) / 255.0;
         let lightness = (max + min) / 510.0;
-        // Weight toward vivid mid-tones so black borders and white text lose.
-        let weight = (1.0 + saturation * 6.0) * (1.0 - (lightness - 0.5).abs() * 1.4).max(0.05);
-        let weight = (weight * 100.0) as u64;
-        let key = (r >> 4, g >> 4, b >> 4);
-        let bucket = buckets.entry(key).or_insert((0, [0, 0, 0]));
-        bucket.0 += weight;
-        bucket.1[0] += r as u64 * weight;
-        bucket.1[1] += g as u64 * weight;
-        bucket.1[2] += b as u64 * weight;
+        let middling = (1.0 - (lightness - 0.5).abs() * 1.4).max(0.05);
+        let add = |bin: &mut [f32; 4], weight: f32| {
+            for (sum, value) in bin.iter_mut().zip([r, g, b, 1.0]) {
+                *sum += value * weight;
+            }
+        };
+        add(&mut plain, middling);
+        if chroma < 0.04 {
+            continue;
+        }
+        let sixth = if max == r {
+            ((g - b) / (max - min)).rem_euclid(6.0)
+        } else if max == g {
+            (b - r) / (max - min) + 2.0
+        } else {
+            (r - g) / (max - min) + 4.0
+        };
+        let bin = (sixth / 6.0 * HUES as f32) as usize % HUES;
+        add(&mut hues[bin], chroma * chroma * middling);
     }
-    let (_, (weight, sum)) = buckets.into_iter().max_by_key(|(_, (weight, _))| *weight)?;
-    if weight == 0 {
-        return None;
-    }
-    Some([
-        (sum[0] / weight) as u8,
-        (sum[1] / weight) as u8,
-        (sum[2] / weight) as u8,
-    ])
+    // neighbouring hues vote together.
+    let around = |bin: usize| {
+        let mut sum = hues[bin];
+        for near in [bin + HUES - 1, bin + 1] {
+            for (sum, value) in sum.iter_mut().zip(hues[near % HUES]) {
+                *sum += value;
+            }
+        }
+        sum
+    };
+    let coloured = (0..HUES)
+        .map(around)
+        .max_by(|a, b| a[3].total_cmp(&b[3]))
+        .filter(|sum| sum[3] > plain[3] * 0.0004);
+    let [r, g, b, weight] = coloured.unwrap_or(plain);
+    (weight > 0.0).then(|| [r, g, b].map(|sum| (sum / weight) as u8))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
+
+    /// nothing goes while it all fits, and past that only the oldest do.
+    #[test]
+    fn the_artwork_seen_longest_ago_goes_first_and_only_past_the_budget() {
+        let now = Instant::now();
+        let held = || {
+            vec![
+                ("shown".to_string(), now, 40),
+                ("old".to_string(), now - Duration::from_secs(9), 40),
+                ("older".to_string(), now - Duration::from_secs(99), 40),
+            ]
+        };
+        assert!(over_budget(held(), 120).is_empty());
+        assert_eq!(over_budget(held(), 100), ["older"]);
+        assert_eq!(over_budget(held(), 40), ["older", "old"]);
+    }
+
+    #[test]
+    fn a_picture_is_measured_as_egui_holds_it() {
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::RgbImage::new(30, 20)
+            .write_to(&mut png, image::ImageFormat::Png)
+            .unwrap();
+        let png = png.into_inner();
+        assert_eq!(size_held(&png), Some(png.len() + 2 * 4 * 600));
+        assert_eq!(size_held(b"<html>busy</html>"), None);
+    }
 
     /// Native media controls receive a path only once artwork has really
     /// landed. An empty or half-written cache entry is not enough.
