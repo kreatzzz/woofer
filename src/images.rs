@@ -63,7 +63,7 @@ impl ArtLoader {
     }
 
     /// Lets go of the artwork seen longest ago once there is more than
-    /// [`HELD_BYTES`] of it, and of failures, so they are tried again.
+    /// `HELD_BYTES` of it, and of failures, so they are tried again.
     pub fn evict(&self, ctx: &egui::Context) {
         let mut letting_go = Vec::new();
         {
