@@ -113,6 +113,13 @@ pub(super) const PREVIOUS_TIP: &str =
     super::keys::platform_shortcut("Previous (Ctrl+←)", "Previous (Cmd+←)");
 pub(super) const NEXT_TIP: &str = super::keys::platform_shortcut("Next (Ctrl+→)", "Next (Cmd+→)");
 
+/// The ground under a mode that is on. On a tinted page the accent and the
+/// quiet ink are too close to tell apart by themselves.
+pub(super) fn mode_ground(ui: &egui::Ui, palette: &Palette, at: egui::Pos2, radius: f32) {
+    ui.painter()
+        .circle_filled(at, radius, palette.surface_active);
+}
+
 /// The modes say how they stand, since a tint alone is easy to miss.
 pub(super) fn shuffle_tip(on: bool) -> &'static str {
     if on {
@@ -185,7 +192,11 @@ fn transport(
         let on = now.is_some_and(|now| now.shuffle);
         let icon = Icon::Shuffle;
         let tip = shuffle_tip(on);
-        if glyph(ui, &palette, cell(32.0), icon, 17.0, mode(on), tip).clicked() {
+        let cell = cell(32.0);
+        if on {
+            mode_ground(ui, &palette, cell.center(), 16.0);
+        }
+        if glyph(ui, &palette, cell, icon, 17.0, mode(on), tip).clicked() {
             app.actions.push(Action::ToggleShuffle);
         }
     }
@@ -217,8 +228,12 @@ fn transport(
     if modes {
         let repeat = now.map(|now| now.repeat).unwrap_or_default();
         let (icon, tooltip) = repeat_look(repeat);
-        let ink = mode(repeat != RepeatMode::Off);
-        if glyph(ui, &palette, cell(32.0), icon, 17.0, ink, tooltip).clicked() {
+        let on = repeat != RepeatMode::Off;
+        let cell = cell(32.0);
+        if on {
+            mode_ground(ui, &palette, cell.center(), 16.0);
+        }
+        if glyph(ui, &palette, cell, icon, 17.0, mode(on), tooltip).clicked() {
             app.actions.push(Action::CycleRepeat);
         }
     }

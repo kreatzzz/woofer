@@ -296,6 +296,11 @@ fn song(app: &mut App, ui: &mut egui::Ui, now: &NowPlaying, rect: Rect) {
     let far = (rect.width() / 2.0 - 22.0).clamp(near + 48.0, near + 72.0);
     let text = palette.text;
     let shuffle = lit(now.shuffle);
+    for (x, on) in [(-far, now.shuffle), (far, again)] {
+        if on {
+            super::player_bar::mode_ground(ui, &palette, center + vec2(x, 0.0), 22.0);
+        }
+    }
     for (x, icon, color, tooltip, action) in [
         (
             -far,

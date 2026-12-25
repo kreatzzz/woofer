@@ -83,6 +83,8 @@ wherever there is no artwork.
 - **Toasts.** What removes something from the library offers Undo, and stays
   for eight seconds.
 - **Tooltips** name the control and, in brackets, its shortcut.
+- **Shuffle and repeat** stand on the chips' tonal ground while they are on.
+  On a tinted page the accent alone looks the same as the quiet ink.
 - **Chips** (`theme::chip`). One treatment for the navigation, tabs and
   history: a tonal ground fades in, and the chosen one keeps it.
 - Corners are concentric: 26 on sheets, 22 on sleeves and tiles, 14 on
