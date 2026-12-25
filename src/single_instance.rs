@@ -136,7 +136,7 @@ impl Drop for Guard {
             self.closing
                 .store(true, std::sync::atomic::Ordering::Relaxed);
             // the listener is asleep until someone connects.
-            let _ = TcpStream::connect((Ipv4Addr::LOCALHOST, INSTANCE_PORT));
+            let _ = TcpStream::connect((Ipv4Addr::LOCALHOST, instance_port()));
         }
     }
 }
@@ -172,6 +172,17 @@ pub const NO_DEVICES: &str = "[]";
 #[cfg(not(target_os = "linux"))]
 const INSTANCE_PORT: u16 = 47_113;
 
+/// A rehearsed update has a port of its own, so it neither reaches the Woofer
+/// in daily use nor gives way to it.
+#[cfg(not(target_os = "linux"))]
+fn instance_port() -> u16 {
+    #[cfg(feature = "demo")]
+    if let Some(port) = crate::updates::install::rehearsal_port() {
+        return port.saturating_add(1);
+    }
+    INSTANCE_PORT
+}
+
 /// Every request and reply starts with this, so a foreign program that
 /// happens to hold the port is never mistaken for Woofer.
 #[cfg(not(target_os = "linux"))]
@@ -201,7 +212,7 @@ pub enum Reply {
 /// Sends one verb to the running instance and reads its reply.
 #[cfg(not(target_os = "linux"))]
 pub fn send(verb: &str) -> std::io::Result<Reply> {
-    send_to(INSTANCE_PORT, verb)
+    send_to(instance_port(), verb)
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -245,7 +256,7 @@ pub fn acquire(waker: &crate::backend::Waker) -> Outcome {
         devices: Arc::new(Mutex::new(NO_DEVICES.to_owned())),
     };
 
-    let listener = match TcpListener::bind((Ipv4Addr::LOCALHOST, INSTANCE_PORT)) {
+    let listener = match TcpListener::bind((Ipv4Addr::LOCALHOST, instance_port())) {
         Ok(listener) => listener,
         Err(_) => {
             // Someone holds the port. Ask them to show themselves, and only
@@ -254,7 +265,10 @@ pub fn acquire(waker: &crate::backend::Waker) -> Outcome {
             if answered {
                 return Outcome::Surfaced;
             }
-            eprintln!("port {INSTANCE_PORT} is busy but not with Woofer; running unguarded");
+            eprintln!(
+                "port {} is busy but not with Woofer; running unguarded",
+                instance_port()
+            );
             return Outcome::Only(unguarded());
         }
     };

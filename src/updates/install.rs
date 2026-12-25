@@ -34,6 +34,13 @@ const STALL: Duration = Duration::from_secs(30);
 /// How long the old process waits to see the new one's window.
 const ARRIVAL: Duration = Duration::from_secs(60);
 
+/// The port a pretend release is served on, in a demo build started to try an
+/// update.
+#[cfg(feature = "demo")]
+pub fn rehearsal_port() -> Option<u16> {
+    std::env::var("WOOFER_UPDATE_PORT").ok()?.parse().ok()
+}
+
 /// Where the releases are.
 pub struct Server {
     client: Client,
@@ -64,7 +71,7 @@ impl Server {
     /// anywhere else.
     #[cfg(feature = "demo")]
     fn rehearsal() -> Option<Result<Self>> {
-        let port: u16 = std::env::var("WOOFER_UPDATE_PORT").ok()?.parse().ok()?;
+        let port = rehearsal_port()?;
         let base = format!("http://127.0.0.1:{port}");
         Some(Self::new(
             Client::builder().no_proxy(),

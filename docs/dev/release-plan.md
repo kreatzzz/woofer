@@ -86,7 +86,10 @@ WOOFER_UPDATE_PORT=8765 ./woofer
 ```
 
 On Windows run the script from Git Bash with Python installed, and start the
-app from PowerShell with `$env:WOOFER_UPDATE_PORT = 8765`. Check each of:
+app from PowerShell with `$env:WOOFER_UPDATE_PORT = 8765`. With that set, the
+build keeps its profile in `woofer-rehearsal-8765` in the temporary folder and
+answers on port 8766, so it never touches your sign-in or a Woofer that is
+running. The update button is on its sign-in page. Check each of:
 
 1. **Installed copy.** Install the older version with its setup file, play a
    song, and press **Update and restart**. The music plays until the restart,

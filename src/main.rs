@@ -415,6 +415,10 @@ fn main() -> eframe::Result<()> {
     #[cfg(feature = "demo")]
     let dirs = if demo {
         demo_dirs()
+    } else if let Some(port) = woofer::updates::install::rehearsal_port() {
+        // the real sign-in must not be used here, and the version an update
+        // starts has to find the same folder again.
+        demo_dirs_in(std::env::temp_dir().join(format!("woofer-rehearsal-{port}")))
     } else {
         paths::AppDirs::discover()
     };
@@ -606,7 +610,11 @@ fn demo_dirs() -> paths::AppDirs {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_nanos();
-    let root = std::env::temp_dir().join(format!("woofer-demo-{}-{nonce}", std::process::id()));
+    demo_dirs_in(std::env::temp_dir().join(format!("woofer-demo-{}-{nonce}", std::process::id())))
+}
+
+#[cfg(feature = "demo")]
+fn demo_dirs_in(root: std::path::PathBuf) -> paths::AppDirs {
     paths::AppDirs {
         config: root.join("config"),
         state: root.join("state"),
