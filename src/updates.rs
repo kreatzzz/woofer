@@ -173,9 +173,10 @@ impl Install {
         exists: impl Fn(&Path) -> bool,
     ) -> Self {
         let beside = |name: &str| exists(&exe.with_file_name(name));
+        let in_deps = exe.parent().is_some_and(|folder| folder.ends_with("deps"));
         match os {
-            // cargo's own output folder: replacing it would only confuse.
-            "windows" if beside(".cargo-lock") || beside("deps") => Self::ByHand,
+            // cargo's own output folders: replacing it would only confuse.
+            "windows" if beside(".cargo-lock") || beside("deps") || in_deps => Self::ByHand,
             // the installer writes woofer.exe, so a renamed copy is not its.
             "windows"
                 if beside("unins000.exe")
@@ -457,6 +458,9 @@ mod tests {
         );
         assert_eq!(classify(exe, &[]), Install::WindowsPortable(exe.into()));
         assert_eq!(classify(exe, &["deps"]), Install::ByHand);
+        // the tests themselves run from inside that folder.
+        let test = Path::new("target/debug/deps/woofer-0b1c.exe");
+        assert_eq!(classify(test, &[]), Install::ByHand);
         let renamed = Path::new("Programs/Woofer/woofer-old.exe");
         assert_eq!(
             classify(renamed, &["unins000.exe", "unins000.dat"]),
