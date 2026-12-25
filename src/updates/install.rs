@@ -1069,4 +1069,64 @@ mod tests {
         assert!(matches!(updater.stage(), Stage::Failed(_)));
         assert!(updater.finish().is_none());
     }
+
+    /// Stands in for a Woofer that is open while it is being replaced.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "started by the installer test"]
+    fn a_program_that_stays_open() {
+        if std::env::var_os("WOOFER_STAY_OPEN").is_some() {
+            thread::sleep(Duration::from_secs(120));
+        }
+    }
+
+    /// The release workflow runs this with the setup file it just built, on a
+    /// machine that is thrown away. It installs and removes Woofer for real,
+    /// so it is not for a computer that has one.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "installs Woofer; needs WOOFER_SETUP"]
+    fn the_installer_updates_a_copy_that_is_running() {
+        let setup = PathBuf::from(std::env::var_os("WOOFER_SETUP").expect("WOOFER_SETUP"));
+        let folder = Folder::new("Woofer déjà vu");
+        let exe = folder.0.join("woofer.exe");
+        run_installer(&setup, &exe).unwrap();
+        let shipped = sha256(&exe).unwrap();
+        let install = Install::classify("windows", &exe, None, Path::exists);
+        assert_eq!(install, Install::WindowsInstaller(exe.clone()));
+
+        // this test program plays the older version.
+        fs::copy(std::env::current_exe().unwrap(), &exe).unwrap();
+        let old = sha256(&exe).unwrap();
+        let mut running = Command::new(&exe)
+            .args(["--ignored", "--exact"])
+            .arg("updates::install::tests::a_program_that_stays_open")
+            .env("WOOFER_STAY_OPEN", "1")
+            .spawn()
+            .unwrap();
+        thread::sleep(Duration::from_secs(1));
+        assert!(running.try_wait().unwrap().is_none());
+
+        // a setup file that is not one leaves the old version in place.
+        let broken = folder.file("broken-setup.exe", b"not a program");
+        assert!(replace(&install, &broken, "99.0.0").is_err());
+        assert_eq!(sha256(&exe).unwrap(), old);
+
+        replace(&install, &setup, "99.0.0").unwrap();
+        assert_eq!(sha256(&exe).unwrap(), shipped);
+        assert_eq!(sha256(&aside(&exe)).unwrap(), old);
+        assert!(running.try_wait().unwrap().is_none(), "the music stopped");
+        assert!(
+            !folder.0.join("unins001.exe").exists(),
+            "Windows would list Woofer twice"
+        );
+
+        running.kill().unwrap();
+        running.wait().unwrap();
+        let removed = Command::new(folder.0.join("unins000.exe"))
+            .args(["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"])
+            .status()
+            .unwrap();
+        assert!(removed.success());
+    }
 }

@@ -108,6 +108,9 @@ running. The update button is on its sign-in page. Check each of:
    next start is the new version.
 8. **On ARM64**, that the arm64 build stays arm64.
 
+The release workflow itself installs Woofer with the new setup file and updates
+over a running copy, so a build whose installer can't do that fails.
+
 ### Signing updates
 
 `checksums.txt` comes from the same release as the files, so it proves a
