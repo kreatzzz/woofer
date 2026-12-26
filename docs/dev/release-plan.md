@@ -28,11 +28,13 @@ For each release, in this order:
    tag. This builds and checks everything and publishes nothing.
 3. Install the Windows build from that run by hand and go through
    [Trying an update](#trying-an-update).
-4. Start the publish pass from the tag:
+4. Start the publish pass from the tag. It leaves a draft:
 
 ```bash
 gh workflow run Release --repo kreatzzz/woofer --ref vX.Y.Z -f publish=true
 ```
+
+5. [Sign the draft](#signing-updates), which publishes it.
 
 Publishing is what sends the update out: installed copies ask
 `releases/latest` once a day, so everyone hears within a day. Marking the
@@ -61,7 +63,8 @@ never receive signing secrets.
 `src/updates.rs` builds every address and file name itself, so these can't
 change without breaking the copies already installed:
 
-- the repository `kreatzzz/woofer`, tags named `vX.Y.Z`, and `checksums.txt`;
+- the repository `kreatzzz/woofer`, tags named `vX.Y.Z`,
+  `checksums.txt` and `checksums.txt.minisig`;
 - `woofer-vX.Y.Z-<arch>-pc-windows-msvc-setup.exe` for installed Windows
   copies and `….zip`, with `woofer.exe` in a folder of the same name, for
   portable ones;
@@ -73,7 +76,8 @@ change without breaking the copies already installed:
 
 ### Trying an update
 
-`packaging/release/rehearse.sh` serves a pretend release on loopback, and a
+`packaging/release/rehearse.sh` serves a pretend release on loopback, signed
+with a key it makes for the occasion (so it needs minisign), and a
 build with the `demo` feature asks it when `WOOFER_UPDATE_PORT` is set.
 Release builds have no such switch. Build two versions, the newer one with a
 raised version in `Cargo.toml`, package the newer, and:
@@ -111,21 +115,40 @@ over a running copy, so a build whose installer can't do that fails.
 
 ### Signing updates
 
-`checksums.txt` comes from the same release as the files, so it proves a
-download arrived whole, not that Krish made it. Someone who could publish on
-the repository could ship an update. A signature closes that gap, and needs a
-key that only Krish holds:
+`checksums.txt` comes from the same release as the files, so alone it proves
+only that a download arrived whole. Krish Gupta signs it with a
+[minisign](https://jedisct1.github.io/minisign/) key that exists on his
+computer and nowhere else, and Woofer installs nothing without that signature.
+Someone who could publish on the repository still couldn't ship an update.
 
-1. On his own computer: `minisign -G -p woofer.pub -s woofer.key`.
-2. The public key goes into `src/updates.rs`, and the check is Ed25519 through
-   `ring`, which is already compiled in for TLS.
-3. After each build, he downloads `checksums.txt`, checks it, signs it with
-   `minisign -S`, and adds `checksums.txt.minisig` before publishing. Keeping
-   the key off GitHub is the point; a key in the repository's secrets protects
-   against much less.
+Once, on Krish's computer, with a password only he knows:
 
-Copies released before the check exists accept unsigned updates, so it only
-protects people from the version that adds it onwards.
+```bash
+minisign -G -E -p woofer.pub -s ~/woofer.key
+```
+
+`woofer.pub` replaces `packaging/release/woofer.pub` and is built into the app.
+`woofer.key` never goes into the repository, GitHub's secrets or a chat. Keep a
+copy of it and its password somewhere safe: without them no installed copy
+accepts another update, and everyone has to download Woofer by hand once.
+
+For each release the workflow leaves a draft, which no copy of Woofer sees.
+Then, in a checkout on that computer:
+
+```bash
+bash packaging/release/sign.sh X.Y.Z
+```
+
+It downloads the draft, checks every file, asks for the key's password, signs,
+checks the signature against the public key in the repository, and publishes.
+Look at the draft first: the signature says these are the files Krish means to
+ship. The release workflow stops at a tag while there is no public key.
+
+0.5.0 was released before the check and accepts unsigned updates.
+
+This signature is for Woofer's own updates. The name Windows and macOS show
+when a download is opened comes from a certificate that is bought, and is
+described above.
 
 ## 1. Homebrew tap (live for v0.5.0)
 

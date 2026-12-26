@@ -1,8 +1,8 @@
 //! Downloading a release, checking it, and putting it in this copy's place.
 //!
 //! The order is what keeps a failure harmless. The file is fetched into a
-//! private folder and checked against the release's checksums before anything
-//! that is installed changes. The running program is then moved aside rather
+//! private folder and checked against the release's signed checksums before
+//! anything that is installed changes. The running program is then moved aside rather
 //! than overwritten, which Windows allows and which leaves something to go
 //! back to. The old process starts the new one and stays until the new one
 //! has drawn a window; if it never does, the old file goes back.
@@ -21,7 +21,7 @@ use reqwest::blocking::{Client, Response};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use super::{CHECKSUMS, CURRENT, Install, Release};
+use super::{CHECKSUMS, CURRENT, Install, KEY, Release, SIGNATURE};
 use crate::backend::Waker;
 
 const RELEASES: &str = "https://github.com/kreatzzz/woofer/releases/download";
@@ -46,6 +46,8 @@ pub struct Server {
     client: Client,
     latest: String,
     releases: String,
+    /// The key its checksums have to be signed with.
+    key: String,
 }
 
 impl Server {
@@ -63,7 +65,7 @@ impl Server {
             }
         });
         let client = Client::builder().https_only(true).redirect(redirects);
-        Self::new(client, LATEST.into(), RELEASES.into())
+        Self::new(client, LATEST.into(), RELEASES.into(), KEY.into())
     }
 
     /// A pretend release on this computer, to try an update without
@@ -73,17 +75,22 @@ impl Server {
     fn rehearsal() -> Option<Result<Self>> {
         let port = rehearsal_port()?;
         let base = format!("http://127.0.0.1:{port}");
-        Some(Self::new(
-            Client::builder().no_proxy(),
-            format!("{base}/latest.json"),
-            base,
-        ))
+        // the script signs with a key it throws away, and serves the other half.
+        let server = |key| {
+            let latest = format!("{base}/latest.json");
+            Self::new(Client::builder().no_proxy(), latest, base.clone(), key)
+        };
+        Some(server(String::new()).and_then(|unkeyed| {
+            let key = unkeyed.small(&format!("{base}/woofer.pub"), 64 << 10)?;
+            server(String::from_utf8(key)?)
+        }))
     }
 
     fn new(
         client: reqwest::blocking::ClientBuilder,
         latest: String,
         releases: String,
+        key: String,
     ) -> Result<Self> {
         let client = client
             .user_agent(concat!("woofer/", env!("CARGO_PKG_VERSION")))
@@ -93,6 +100,7 @@ impl Server {
             client,
             latest,
             releases,
+            key,
         })
     }
 
@@ -213,7 +221,7 @@ fn sha256(path: &Path) -> Result<String> {
 }
 
 /// Fetches a release's file for this copy into `folder` and proves it is the
-/// one the release's checksums describe.
+/// one the release's signed checksums describe.
 fn fetch(
     server: &Server,
     release: &Release,
@@ -232,6 +240,8 @@ fn fetch(
         .context("The release has no download for this computer.")?;
     let base = format!("{}/v{}", server.releases, release.version);
     let list = server.small(&format!("{base}/{CHECKSUMS}"), 64 << 10)?;
+    let signature = server.small(&format!("{base}/{SIGNATURE}"), 64 << 10)?;
+    super::check_signature(&server.key, &list, &String::from_utf8_lossy(&signature))?;
     let expected = super::checksum_for(&String::from_utf8_lossy(&list), &package.name)?;
     fresh_dir(folder)?;
     let file = folder.join(&package.name);
@@ -701,6 +711,7 @@ fn start(target: &Path) -> Result<std::process::Child> {
 mod tests {
     use super::*;
     use crate::updates::Package;
+    use minisign::{KeyAlgorithm, KeyPair};
     use std::net::TcpListener;
 
     struct Folder(PathBuf);
@@ -727,7 +738,7 @@ mod tests {
     }
 
     /// Serves canned answers by path on loopback until the test ends.
-    fn serve(answers: Vec<(String, String, Vec<u8>)>) -> Server {
+    fn serve(answers: Vec<(String, String, Vec<u8>)>, key: String) -> Server {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         thread::spawn(move || {
@@ -746,7 +757,8 @@ mod tests {
                 let _ = stream.write_all(body);
             }
         });
-        Server::new(Client::builder().no_proxy(), format!("{base}/latest"), base).unwrap()
+        let latest = format!("{base}/latest");
+        Server::new(Client::builder().no_proxy(), latest, base, key).unwrap()
     }
 
     const NAME: &str = "woofer.AppImage";
@@ -763,16 +775,30 @@ mod tests {
         }
     }
 
+    /// A list signed with a new key, and the key to check it with.
+    fn signed(list: &str) -> (String, String) {
+        let keys = KeyPair::generate_unencrypted_keypair(KeyAlgorithm::Ed25519).unwrap();
+        let signature = minisign::sign(None, &keys.sk, list.as_bytes(), None, None).unwrap();
+        (keys.pk.to_box().unwrap().to_string(), signature.to_string())
+    }
+
     fn published(body: &[u8], digest: &str) -> Server {
-        let ok = || "200 OK".to_string();
-        serve(vec![
-            (
-                format!("/v99.0.0/{CHECKSUMS}"),
-                ok(),
-                format!("{digest}  {NAME}\n").into_bytes(),
-            ),
-            (format!("/v99.0.0/{NAME}"), ok(), body.to_vec()),
-        ])
+        let list = format!("{digest}  {NAME}\n");
+        let (key, signature) = signed(&list);
+        published_as(body, list, signature, key)
+    }
+
+    fn published_as(body: &[u8], list: String, signature: String, key: String) -> Server {
+        let file = |name: &str, body: Vec<u8>| {
+            let path = format!("/v99.0.0/{name}");
+            (path, "200 OK".to_string(), body)
+        };
+        let files = vec![
+            file(CHECKSUMS, list.into_bytes()),
+            file(SIGNATURE, signature.into_bytes()),
+            file(NAME, body.to_vec()),
+        ];
+        serve(files, key)
     }
 
     fn digest(bytes: &[u8]) -> String {
@@ -839,6 +865,37 @@ mod tests {
         assert!(refusal(&right, &release(CURRENT, body.len())).contains("newer"));
     }
 
+    #[test]
+    fn only_a_list_signed_with_the_key_is_believed() {
+        let folder = Folder::new("update-signature");
+        let work = folder.0.join("work");
+        let body = b"a program";
+        let list = format!("{}  {NAME}\n", digest(body));
+        let (key, signature) = signed(&list);
+        let (other, forged) = signed(&list);
+        let refusal = |list: &str, signature: &str, key: &str| {
+            let server = published_as(body, list.into(), signature.into(), key.into());
+            let release = release("99.0.0", body.len());
+            fetch(&server, &release, &work, |_| {
+                panic!("nothing is downloaded")
+            })
+            .unwrap_err()
+            .to_string()
+        };
+        let altered = list.replace(NAME, "another.AppImage");
+        for (list, signature, key) in [
+            (&list, &forged, &key),
+            (&list, &signature, &other),
+            (&altered, &signature, &key),
+            (&list, &String::new(), &key),
+        ] {
+            assert!(refusal(list, signature, key).contains("isn't signed"));
+        }
+        // a copy built without a key trusts nothing.
+        assert!(refusal(&list, &signature, "").contains("no key"));
+        assert!(!work.exists());
+    }
+
     /// The latest real release, its redirects, checksums and zip included.
     #[test]
     #[ignore = "downloads the latest release from GitHub"]
@@ -853,6 +910,9 @@ mod tests {
         let base = format!("{RELEASES}/v{}", release.version);
         let list = server.small(&format!("{base}/{CHECKSUMS}"), 64 << 10);
         let list = String::from_utf8(list.unwrap()).unwrap();
+        let signature = server.small(&format!("{base}/{SIGNATURE}"), 64 << 10);
+        let signature = String::from_utf8(signature.unwrap()).unwrap();
+        crate::updates::check_signature(KEY, list.as_bytes(), &signature).unwrap();
         let zip = folder.0.join("woofer.zip");
         let url = format!("{base}/{}", package.name);
         server.download(&url, &zip, package.size, |_| true).unwrap();
@@ -896,7 +956,8 @@ mod tests {
 
     #[test]
     fn an_answer_that_never_ends_is_cut_off() {
-        let server = serve(vec![("/latest".into(), "200 OK".into(), vec![b'x'; 9000])]);
+        let answer = ("/latest".into(), "200 OK".into(), vec![b'x'; 9000]);
+        let server = serve(vec![answer], String::new());
         assert!(server.small(&server.latest, 8999).is_err());
         assert_eq!(server.small(&server.latest, 9000).unwrap().len(), 9000);
     }

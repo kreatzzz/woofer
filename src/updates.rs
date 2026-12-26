@@ -83,7 +83,7 @@ fn newer(listing: &[u8], current: &str, install: &Install) -> Result<Option<Rele
     if listing.draft || listing.prerelease || !is_newer(version, current) {
         return Ok(None);
     }
-    // a file without its checksums can't be verified, so it doesn't count.
+    // a file without signed checksums can't be verified, so it doesn't count.
     let uploaded = |name: &str| {
         listing
             .assets
@@ -93,7 +93,12 @@ fn newer(listing: &[u8], current: &str, install: &Install) -> Result<Option<Rele
     let package = install
         .package_name(version, std::env::consts::ARCH)
         .and_then(|name| uploaded(&name))
-        .filter(|asset| (1..=MAX_PACKAGE).contains(&asset.size) && uploaded(CHECKSUMS).is_some())
+        .filter(|asset| (1..=MAX_PACKAGE).contains(&asset.size))
+        .filter(|_| {
+            [CHECKSUMS, SIGNATURE]
+                .iter()
+                .all(|name| uploaded(name).is_some())
+        })
         .map(|asset| Package {
             name: asset.name.clone(),
             size: asset.size,
@@ -238,6 +243,23 @@ impl Install {
 /// The checksum list every release carries.
 const CHECKSUMS: &str = "checksums.txt";
 
+/// Krish's signature of that list. The names in it carry the version, so an
+/// old list can't be passed off as a newer release.
+const SIGNATURE: &str = "checksums.txt.minisig";
+
+/// The public half of the key Krish Gupta signs releases with. The other half
+/// never leaves his computer.
+const KEY: &str = include_str!("../packaging/release/woofer.pub");
+
+/// Whether the list is the one the key's owner signed.
+fn check_signature(key: &str, list: &[u8], signature: &str) -> Result<()> {
+    let key = minisign_verify::PublicKey::decode(key)
+        .context("This copy of Woofer has no key to check updates with.")?;
+    minisign_verify::Signature::decode(signature)
+        .and_then(|signature| key.verify(list, &signature, false))
+        .context("The update isn't signed by Krish Gupta, so it wasn't installed.")
+}
+
 /// The SHA-256 the list gives for `name`. A list that names the file twice
 /// is as useless as one that leaves it out.
 fn checksum_for(list: &str, name: &str) -> Result<String> {
@@ -361,6 +383,7 @@ mod tests {
         format!(
             r##"{{"tag_name":"{tag}","html_url":"https://evil.example","body":"# New",
                 "assets":[{{"name":"checksums.txt","size":900,"state":"uploaded"}},
+                {{"name":"checksums.txt.minisig","size":300,"state":"uploaded"}},
                 {{"name":"woofer-v0.5.0-{}-unknown-linux-gnu.AppImage","size":14391816,
                 "state":"uploaded","browser_download_url":"https://evil.example/x"}}]{extra}}}"##,
             std::env::consts::ARCH
@@ -411,11 +434,12 @@ mod tests {
     }
 
     #[test]
-    fn a_file_without_checksums_or_of_an_absurd_size_is_not_offered() {
+    fn a_file_without_signed_checksums_or_of_an_absurd_size_is_not_offered() {
         let install = Install::AppImage("/x".into());
         let text = String::from_utf8(listing("v0.5.0", "")).unwrap();
         for broken in [
-            text.replace("checksums.txt", "notes.txt"),
+            text.replace("\"checksums.txt\"", "\"notes.txt\""),
+            text.replace("checksums.txt.minisig", "notes.txt"),
             text.replace("14391816", "0"),
             text.replace("14391816", "99999999999"),
             text.replacen("uploaded", "starter", 1),
@@ -513,6 +537,22 @@ mod tests {
         let twice = format!("{list}{}  woofer.zip\n", "1".repeat(64));
         assert!(checksum_for(&twice, "woofer.zip").is_err());
         assert!(checksum_for("abc  woofer.zip\n", "woofer.zip").is_err());
+    }
+
+    /// Made with minisign itself, by a key that was thrown away.
+    #[test]
+    fn a_signature_from_minisign_is_understood() {
+        let key = "untrusted comment: minisign public key 9CF154D92CC1F263\n\
+            RWRj8sEs2VTxnMZfE3d+bHHmhZzxqOWx+6QzxR8I5lXCSyrQumtF+Rpx\n";
+        let signature = "untrusted comment: signature from minisign secret key\n\
+            RURj8sEs2VTxnGyjKRIcZvNkWH4DdZzX1aLEsJNiU7KG7N/CQnPk/hjPwt1OXM05rGscQuRr4kDn9esLbuDT4Iyw1aU1kcZRLwE=\n\
+            trusted comment: Woofer 9.9.9, signed by Krish Gupta\n\
+            lvCt0z5c93p1OuEP8qZoaObLIokVx4OKKB9vEYuHyJr2tafWUfi3sPlEpeqB1tYNyQjPpYJryt469LNLPPf1BQ==\n";
+        // git on windows may hand the key over with its own line endings.
+        for key in [key.to_string(), key.replace('\n', "\r\n")] {
+            assert!(check_signature(&key, b"abc  woofer.zip\n", signature).is_ok());
+            assert!(check_signature(&key, b"abd  woofer.zip\n", signature).is_err());
+        }
     }
 
     #[test]

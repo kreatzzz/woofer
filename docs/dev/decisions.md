@@ -384,8 +384,7 @@ only linked before, and few people follow a link to replace a working app.
 - Every address and file name is built in the app. GitHub's answer supplies
   only the version, the notes and the size. Downloads are HTTPS to GitHub
   alone and are checked against `checksums.txt`.
-- No signature yet. It is worth having, but only with a key Krish keeps off
-  GitHub. The release plan has the steps.
+- No signature yet; see the next day.
 - Release notes live in `CHANGELOG.md`, for GitHub and the app alike.
 
 ## 2026-12-25 · Make what is there easier to reach
@@ -411,3 +410,16 @@ A pass over the signed-in app on Windows, adding no new surfaces.
 - `--demo-input` plays clicks and keys before a `--demo-shot`.
 - Spotify can accept a private playlist and keep it public, both when it is
   made and when it is edited. Woofer says so when the playlist comes back.
+
+## 2026-12-26 · Krish signs every update
+
+- `checksums.txt` is signed with a minisign key that only Krish Gupta has, on
+  his own computer. Woofer refuses an update without that signature, and a
+  build without a public key refuses every update.
+- The release workflow stops at a draft. `sign.sh` checks, signs and publishes
+  it, so an update can't go out unsigned by accident.
+- The key is Ed25519, not minisign's newer default, so older minisign versions
+  can check a download too. `minisign-verify` does the checking and has no
+  dependencies of its own.
+- Windows and the package files name Krish Gupta as the publisher. The licence
+  and copyright lines keep Carmine Paolino, whose work Woofer is built on.

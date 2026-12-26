@@ -119,7 +119,8 @@ cd plugins/translate && cargo build --release --target wasm32-unknown-unknown
   skip — a known limitation, flagged in tests.
 - The release workflow has a manual `workflow_dispatch`: a `v*` tag push
   builds and verifies assets, while a second dispatch from that tag with
-  `publish=true` is the only path that creates the public GitHub release.
+  `publish=true` drafts the GitHub release. Krish signs and publishes the draft
+  with `packaging/release/sign.sh`; never ask for the key or its password.
   Check the Actions tab after either run.
 - The docs folder is a VitePress site published at the repository Pages path.
   usewoofer.com is the `woofer-plugins` repository on its own: a push to its

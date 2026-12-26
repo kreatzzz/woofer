@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish the verified assets as a GitHub release
+        description: Draft a GitHub release of the verified assets, to be signed
         required: false
         default: false
         type: boolean
@@ -65,6 +65,11 @@ jobs:
             base_version="${version%%-*}"
             [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]] || {
               echo "release tag is not semver-shaped: $REF_NAME" >&2
+              exit 1
+            }
+            # without a key, every copy of this version would refuse updates.
+            grep -qv '^untrusted comment:' packaging/release/woofer.pub || {
+              echo "packaging/release/woofer.pub has no public key yet" >&2
               exit 1
             }
             [[ "$base_version" == "$cargo_version" ]] || {
@@ -467,7 +472,7 @@ jobs:
           compression-level: 0
 
   publish:
-    name: publish GitHub release
+    name: draft GitHub release
     needs: [prepare, assemble]
     if: needs.prepare.outputs.can_publish == 'true'
     runs-on: ubuntu-latest
@@ -485,8 +490,11 @@ jobs:
       # the app shows these notes too, so they come from the changelog alone.
       - name: Write the release notes
         run: bash packaging/release/notes.sh '${{ needs.prepare.outputs.version }}' > "$RUNNER_TEMP/notes.md"
+      # Krish signs the draft and publishes it, with sign.sh. Copies of Woofer
+      # never see a draft.
       - uses: softprops/action-gh-release@v2
         with:
+          draft: true
           files: dist/*
           fail_on_unmatched_files: true
           body_path: ${{ runner.temp }}/notes.md

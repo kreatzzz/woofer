@@ -4,7 +4,7 @@ The release workflow builds and verifies the application assets. This
 repository keeps package-manager templates, while the generated manifests
 stay tied to the checksums of one concrete release.
 
-After the explicit GitHub release publish pass has created its public assets,
+After Krish has signed and published the drafted release (`sign.sh`),
 download the release files and run:
 
 ```sh

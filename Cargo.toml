@@ -89,6 +89,7 @@ ctr = "0.9"
 # native JIT or a TLS stack; 0.31 is the ABI the plugin SDK targets, and
 # pinning the minor keeps the host and the SDK compiled against one API.
 wasmi = "0.31"
+minisign-verify = "0.3.2"
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 # The tray item and the desktop's media controls on Windows and macOS, so
@@ -118,6 +119,7 @@ mpris-server = { version = "0.10", features = ["tokio"] }
 winresource = "0.1"
 
 [dev-dependencies]
+minisign = "0.11"
 tokio = { version = "1", features = ["test-util"] }
 
 [features]

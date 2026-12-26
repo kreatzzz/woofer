@@ -17,7 +17,7 @@ while IFS= read -r path; do
     files+=("${path##*/}")
 done < <(
     find "$dist" -maxdepth 1 -type f \
-        ! -name 'checksums.txt' ! -name '*.asc' -print | LC_ALL=C sort
+        ! -name 'checksums.txt' ! -name '*.minisig' -print | LC_ALL=C sort
 )
 (( ${#files[@]} > 0 )) || {
     echo "no release files found in $dist" >&2

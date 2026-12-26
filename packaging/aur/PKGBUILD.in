@@ -1,4 +1,4 @@
-# Maintainer: Carmine Paolino <carmine@kreatzzz.com>
+# Maintainer: Krish Gupta
 pkgname=woofer
 pkgver=__VERSION__
 pkgrel=1

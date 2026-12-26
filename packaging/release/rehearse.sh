@@ -5,7 +5,7 @@
 #
 #   rehearse.sh VERSION PORT FILE...
 #
-# FILE is any release file built for VERSION, named as the workflow names it.
+# It needs minisign. FILE is any release file built for VERSION, named as the workflow names it.
 set -euo pipefail
 
 (($# >= 3)) || {
@@ -22,6 +22,11 @@ trap 'rm -rf "$root"' EXIT
 mkdir "$root/v$version"
 cp "$@" "$root/v$version/"
 bash "$here/checksums.sh" "$root/v$version" >/dev/null
+# a key made for this one rehearsal, which only the demo build accepts.
+minisign -G -E -W -p "$root/woofer.pub" -s "$root/v$version/key" >/dev/null
+minisign -S -s "$root/v$version/key" -m "$root/v$version/checksums.txt" \
+    -x "$root/v$version/checksums.txt.minisig" >/dev/null
+rm "$root/v$version/key"
 
 # windows answers to python3 with a shortcut to its store.
 python=python3

@@ -2,6 +2,12 @@
 
 What changed for people who use Woofer. The release workflow publishes a version's section as its GitHub release notes, and the app shows the same text before it updates. Keep every item on one line, because GitHub shows a line break where the file has one.
 
+## 0.5.1
+
+### Safer updates
+
+- Updates are signed by Krish Gupta. Woofer installs a new version only when the signature is genuine.
+
 ## 0.5.0
 
 A new interface, songs that play on this computer without being asked twice, and updates that install themselves.
