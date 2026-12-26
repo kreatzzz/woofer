@@ -111,21 +111,14 @@ over a running copy, so a build whose installer can't do that fails.
 
 ### Signing updates
 
+Krish decided on 2026-12-26 to rely on GitHub for now, since only he can
+publish there.
+
 `checksums.txt` comes from the same release as the files, so it proves a
-download arrived whole, not that Krish made it. Someone who could publish on
-the repository could ship an update. A signature closes that gap, and needs a
-key that only Krish holds:
-
-1. On his own computer: `minisign -G -p woofer.pub -s woofer.key`.
-2. The public key goes into `src/updates.rs`, and the check is Ed25519 through
-   `ring`, which is already compiled in for TLS.
-3. After each build, he downloads `checksums.txt`, checks it, signs it with
-   `minisign -S`, and adds `checksums.txt.minisig` before publishing. Keeping
-   the key off GitHub is the point; a key in the repository's secrets protects
-   against much less.
-
-Copies released before the check exists accept unsigned updates, so it only
-protects people from the version that adds it onwards.
+download arrived whole, not that Krish made it. Someone who got into his GitHub
+account could ship an update. The `feat/signed-updates` branch closes that gap
+with a minisign key only he holds. It is finished and tested, has its own
+steps in this section, and needs only his public key.
 
 ## 1. Homebrew tap (live for v0.5.0)
 

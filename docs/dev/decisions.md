@@ -411,3 +411,11 @@ A pass over the signed-in app on Windows, adding no new surfaces.
 - `--demo-input` plays clicks and keys before a `--demo-shot`.
 - Spotify can accept a private playlist and keep it public, both when it is
   made and when it is edited. Woofer says so when the playlist comes back.
+
+## 2026-12-26 · Trust GitHub for updates, and name Krish as publisher
+
+- Updates stay unsigned for now. Only Krish can publish releases, and a key of
+  his own is one more thing to keep. The signature check is finished on the
+  `feat/signed-updates` branch, should that change.
+- Windows and the package files name Krish Gupta as the publisher. The licence
+  and copyright lines keep Carmine Paolino, whose work Woofer is built on.
