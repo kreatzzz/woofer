@@ -122,7 +122,7 @@ export function LyricsView({
         })}
       </ScrollView>
       <Melt color={tone.ground} up style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 44 }} />
-      <Melt color={tone.ground} style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: 90 }} />
+      <Melt color={tone.ground} style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: following ? 90 : 150 }} />
       {!following && lyrics.synced ? (
         <View style={{ position: 'absolute', bottom: 8, alignSelf: 'center' }}>
           <Button label="Follow" main onPress={() => setFollowing(true)} style={{ minHeight: 40, paddingVertical: 8 }} />

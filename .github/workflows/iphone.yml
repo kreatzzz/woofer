@@ -22,13 +22,7 @@ env:
 
 jobs:
   ios:
-    name: ios (${{ matrix.mac }})
-    runs-on: ${{ matrix.mac }}
-    # GitHub is often short of one kind of Mac or the other.
-    strategy:
-      fail-fast: false
-      matrix:
-        mac: [macos-15-intel, macos-26]
+    runs-on: macos-26
     timeout-minutes: 90
     defaults:
       run:
@@ -67,10 +61,29 @@ jobs:
           xcrun simctl io "$phone" screenshot out/welcome.png
           xcrun simctl spawn "$phone" launchctl list | grep com.usewoofer.app
           ditto -c -k --keepParent "$app" out/Woofer-simulator.zip
+      # the same app with its interface swapped for the sample one, which walks
+      # past its own pages while pictures are taken.
+      - name: Take pictures of every page
+        env:
+          EXPO_PUBLIC_SAMPLE: 1
+          EXPO_PUBLIC_SAMPLE_TOUR: 1
+        run: |
+          app=build/Build/Products/Release-iphonesimulator/Woofer.app
+          bunx expo export:embed --platform ios --dev false --reset-cache \
+            --entry-file node_modules/expo-router/entry.js \
+            --bundle-output "$app/main.jsbundle" --assets-dest "$app"
+          xcrun simctl terminate booted com.usewoofer.app || true
+          xcrun simctl install booted "$app"
+          xcrun simctl launch booted com.usewoofer.app
+          start=$SECONDS
+          while (( SECONDS - start < 235 )); do
+            xcrun simctl io booted screenshot "out/tour-$(printf %03d $((SECONDS - start))).png"
+            sleep 6
+          done
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: woofer-ios-simulator-${{ matrix.mac }}
+          name: woofer-ios-simulator
           path: |
             mobile/out/*
             mobile/xcodebuild.log

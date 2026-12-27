@@ -107,7 +107,7 @@ export default function Library() {
           </View>
         }
       />
-      <View style={{ paddingBottom: 10, gap: 12, zIndex: 1 }}>
+      <View style={{ paddingBottom: 2, gap: 12, zIndex: 1 }}>
         {finding ? (
           <View style={{ marginHorizontal: GUTTER, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <View style={{ flex: 1 }}>
@@ -127,7 +127,7 @@ export default function Library() {
         maintainVisibleContentPosition={{ disabled: true }}
         keyExtractor={(row) => row.item.uri}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: space + 8, paddingTop: 4 }}
+        contentContainerStyle={{ paddingBottom: space + 8, paddingTop: 16 }}
         onEndReached={query.more}
         onEndReachedThreshold={1.5}
         refreshControl={

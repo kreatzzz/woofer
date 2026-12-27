@@ -76,7 +76,7 @@ export default function SettingsPage() {
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
-        contentContainerStyle={{ paddingBottom: space + 12 }}
+        contentContainerStyle={{ paddingBottom: space + 12, paddingTop: 16 }}
       >
         <View style={{ paddingHorizontal: GUTTER, flexDirection: 'row', alignItems: 'center', gap: 14 }}>
           <Art url={pick(user?.images, 120)} seed={user?.id ?? 'you'} size={56} round />

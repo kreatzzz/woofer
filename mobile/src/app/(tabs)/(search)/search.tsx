@@ -58,7 +58,7 @@ export default function Search() {
 
   return (
     <Ground palette={palette}>
-      <View style={{ paddingTop: top + 14, paddingBottom: 10, gap: 12, zIndex: 1 }}>
+      <View style={{ paddingTop: top + 14, paddingBottom: 4, gap: 12, zIndex: 1 }}>
         <View style={{ marginHorizontal: GUTTER }}>
           <Field
             input={field}
@@ -76,7 +76,7 @@ export default function Search() {
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: space + 12, paddingTop: 6 }}
+        contentContainerStyle={{ paddingBottom: space + 12, paddingTop: 16 }}
       >
         {!query ? (
           <Before

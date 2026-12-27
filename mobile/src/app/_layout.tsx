@@ -8,6 +8,7 @@ import { useWindowDimensions } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { on } from '@/engine';
+import { tour } from '@/engine/tour';
 import { queries } from '@/library/queries';
 import { beginPlayback, usePlayer } from '@/playback/store';
 import { wakeEngine } from '@/settings';
@@ -24,6 +25,7 @@ beginSignIn();
 // a song liked in Spotify's own app shows up here on the next look.
 on('remoteChanged', () => void queries.invalidateQueries({ queryKey: ['queue'] }));
 wakeEngine();
+if (process.env.EXPO_PUBLIC_SAMPLE_TOUR === '1') tour();
 
 export const unstable_settings = { initialRouteName: '(tabs)' };
 

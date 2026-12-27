@@ -1,5 +1,5 @@
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, useWindowDimensions, View } from 'react-native';
 import Animated, {
   cancelAnimation,
@@ -32,11 +32,15 @@ export default function Welcome() {
   const { top, bottom } = useSafeAreaInsets();
   const waiting = auth.status === 'waiting' || auth.status === 'connecting';
   const big = Math.min(76, width * 0.185);
+  const [foot, setFoot] = useState(0);
   return (
     <View style={{ flex: 1, backgroundColor: GREEN }}>
       <StatusBar style="dark" />
-      <Waves width={width} height={height} />
-      <View style={{ paddingTop: top + 26, paddingHorizontal: 26, gap: 20 }}>
+      <Waves width={width} height={height} below={foot} />
+      <View
+        onLayout={(e) => setFoot(e.nativeEvent.layout.height)}
+        style={{ paddingTop: top + 26, paddingHorizontal: 26, gap: 20 }}
+      >
         <Logo size={46} color={POSTER_INK} />
         <Text
           accessibilityRole="header"
@@ -45,13 +49,14 @@ export default function Welcome() {
             fontFamily: 'Figtree-Bold',
             fontSize: big,
             lineHeight: big * 0.98,
-            // Android cuts letters off at the foot of the last line.
-            paddingBottom: big * 0.16,
+            marginBottom: -big * 0.8,
             letterSpacing: -big * 0.045,
             color: POSTER_INK,
           }}
         >
-          Your music, turned up.
+          {/* Android cuts letters off at the foot of the last line, so the
+              last line is an empty one. */}
+          Your music, turned up.{'\n\u00a0'}
         </Text>
       </View>
       <View style={{ flex: 1 }} />
@@ -92,7 +97,8 @@ export default function Welcome() {
   );
 }
 
-function Waves({ width, height }: { width: number; height: number }) {
+/** `below` is where the words end: the highest crest stays under them. */
+function Waves({ width, height, below }: { width: number; height: number; below: number }) {
   const still = useReducedMotion();
   const drift = useSharedValue(0);
   useEffect(() => {
@@ -100,7 +106,10 @@ function Waves({ width, height }: { width: number; height: number }) {
     drift.set(withRepeat(withTiming(1, { duration: 14_000, easing: Easing.inOut(Easing.sin) }), -1, true));
     return () => cancelAnimation(drift);
   }, [still, drift]);
-  const area = useMemo(() => ({ w: width, h: height }), [width, height]);
+  const area = useMemo(
+    () => ({ w: width, h: height, from: Math.min(0.7, Math.max(0.5, below / height + 0.13)) }),
+    [width, height, below],
+  );
   const animatedProps = useAnimatedProps(() => {
     let d = '';
     const curve = curving();
@@ -111,7 +120,7 @@ function Waves({ width, height }: { width: number; height: number }) {
         const wave =
           Math.sin(x * 6.4 + t * 3.5 + drift.get() * 1.5) * 0.085 +
           Math.cos(x * 3.8 - t * 4 - drift.get()) * 0.045;
-        d += curve(step, x * area.w, (0.5 + 0.5 * t + wave) * area.h);
+        d += curve(step, x * area.w, (area.from + 0.5 * t + wave) * area.h);
       }
     }
     return { d };
