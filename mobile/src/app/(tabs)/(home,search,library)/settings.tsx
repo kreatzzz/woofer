@@ -68,13 +68,13 @@ export default function SettingsPage() {
 
   return (
     <Ground palette={palette}>
+      <PageTitle title="Settings" back />
       <ScrollView
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
         contentContainerStyle={{ paddingBottom: space + 12 }}
       >
-        <PageTitle title="Settings" back />
         <View style={{ paddingHorizontal: GUTTER, flexDirection: 'row', alignItems: 'center', gap: 14 }}>
           <Art url={pick(user?.images, 120)} seed={user?.id ?? 'you'} size={56} round />
           <View style={{ flex: 1 }}>

@@ -1,7 +1,7 @@
 import { FlashList } from '@shopify/flash-list';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { RefreshControl, View } from 'react-native';
-import { counted, names, ownerOf, pick, sizeOf, type Thing } from '@/lib/words';
+import { counted, folded, names, ownerOf, pick, sizeOf, type Thing } from '@/lib/words';
 import {
   useFollowed,
   useLiked,
@@ -13,8 +13,10 @@ import { go, goTo, openMenu, openSheet, useNav } from '@/nav';
 import { usePlayer } from '@/playback/store';
 import { SIGNATURE, toned } from '@/theme/color';
 import { Print } from '@/ui/art';
+import { Button } from '@/ui/button';
 import { Chips } from '@/ui/chips';
-import { Ground, PageTitle, useDockSpace, Waiting } from '@/ui/page';
+import { Field } from '@/ui/field';
+import { Ground, Notice, PageTitle, useDockSpace, Waiting } from '@/ui/page';
 import { IconButton, Press } from '@/ui/press';
 import { GUTTER, ThingRow } from '@/ui/row';
 import { Text } from '@/ui/text';
@@ -39,6 +41,9 @@ export default function Library() {
   const palette = usePlayingPalette('quiet');
   const space = useDockSpace();
   const [kind, setKind] = useState<Kind>('playlist');
+  const [finding, setFinding] = useState(false);
+  const [words, setWords] = useState('');
+  const [byName, setByName] = useState(false);
   const me = usePlayer((s) => s.user?.id);
   const playlists = usePlaylists();
   const albums = useSavedAlbums(kind === 'album');
@@ -62,28 +67,63 @@ export default function Library() {
     return [by, size === null ? '' : counted(size, 'song')].filter(Boolean).join(' · ');
   };
 
+  const needle = folded(finding ? words.trim() : '');
+  const narrowed = needle !== '' || (finding && byName);
+  const shown = useMemo(() => {
+    if (!narrowed) return rows;
+    const found = rows.filter((row) => folded(`${row.item.name} ${sub(row)}`).includes(needle));
+    return byName ? found.sort((a, b) => a.item.name.localeCompare(b.item.name)) : found;
+  }, [rows, needle, byName, narrowed, me]);
+  // looking through a list, or ordering it, needs all of it.
+  useEffect(() => {
+    if (narrowed) query.more();
+  }, [narrowed, query.data, query.isFetching]);
+
   return (
     <Ground palette={palette}>
       <PageTitle
         title="Library"
         end={
-          <IconButton
-            icon="plus"
-            label="New playlist"
-            size={24}
-            onPress={() => {
-              useNav.setState({ thing: null });
-              openSheet('/playlist-form');
-            }}
-          />
+          <View style={{ flexDirection: 'row' }}>
+            <IconButton
+              icon="search"
+              label={finding ? 'Stop looking' : 'Look in your library'}
+              size={22}
+              on={finding}
+              onPress={() => {
+                setFinding(!finding);
+                setWords('');
+              }}
+            />
+            <IconButton
+              icon="plus"
+              label="New playlist"
+              size={24}
+              onPress={() => {
+                useNav.setState({ thing: null });
+                openSheet('/playlist-form');
+              }}
+            />
+          </View>
         }
       />
-      <View style={{ paddingBottom: 10 }}>
+      <View style={{ paddingBottom: 10, gap: 12 }}>
+        {finding ? (
+          <View style={{ marginHorizontal: GUTTER, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <View style={{ flex: 1 }}>
+              <Field value={words} onChange={setWords} hint="Find by name" label="Find by name" height={46} autoFocus />
+            </View>
+            <Button label="A to Z" main={byName} onPress={() => setByName(!byName)} style={{ minHeight: 46 }} />
+          </View>
+        ) : null}
         <Chips options={KINDS} chosen={kind} onChoose={setKind} />
       </View>
       <FlashList
         key={kind}
-        data={rows}
+        data={shown}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        maintainVisibleContentPosition={{ disabled: true }}
         keyExtractor={(row) => row.item.uri}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: space + 8, paddingTop: 4 }}
@@ -92,8 +132,14 @@ export default function Library() {
         refreshControl={
           <RefreshControl refreshing={false} tintColor={palette.dim} onRefresh={() => void query.refetch()} />
         }
-        ListHeaderComponent={kind === 'playlist' ? <LikedSongs /> : null}
-        ListEmptyComponent={<Waiting of={query} empty={EMPTY[kind]} />}
+        ListHeaderComponent={kind === 'playlist' && !needle ? <LikedSongs /> : null}
+        ListEmptyComponent={
+          needle && !query.isPending && !query.error ? (
+            <Notice busy={query.isFetching} title={query.isFetching ? undefined : 'Nothing by that name'} />
+          ) : (
+            <Waiting of={query} empty={EMPTY[kind]} />
+          )
+        }
         renderItem={({ item: thing }) => (
           <ThingRow
             url={'images' in thing.item ? pick(thing.item.images, 120) : null}

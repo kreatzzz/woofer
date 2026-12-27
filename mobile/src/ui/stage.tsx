@@ -1,3 +1,4 @@
+import { useSegments } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, BackHandler, Platform, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
@@ -15,7 +16,7 @@ import { LyricsView } from './lyrics';
 import { Meter } from './meter';
 import { IconButton, Press } from './press';
 import { SeekLine } from './seek';
-import { settleStage, stage } from './stage-motion';
+import { Pull, settleStage, stage } from './stage-motion';
 import { Line, Text } from './text';
 import { On, usePlayingPalette, useTone } from './tone';
 
@@ -26,15 +27,18 @@ export function Stage() {
   const palette = usePlayingPalette('room', true);
   const { height } = useWindowDimensions();
 
+  // a sheet over the player takes the back button first.
+  const covered = (useSegments() as string[])[0] !== '(tabs)';
+
+  useEffect(() => settleStage(open && now !== null), [open, now === null]);
   useEffect(() => {
-    settleStage(open && now !== null);
-    if (!open || Platform.OS !== 'android') return;
+    if (!open || covered || Platform.OS !== 'android') return;
     const back = BackHandler.addEventListener('hardwareBackPress', () => {
       closeStage();
       return true;
     });
     return () => back.remove();
-  }, [open, now === null]);
+  }, [open, covered]);
 
   const pull = usePanGesture({
     activeOffsetY: [-12, 12],
@@ -66,7 +70,9 @@ export function Stage() {
       >
         <GestureDetector gesture={pull}>
           <View style={{ flex: 1 }}>
-            <Playing now={now} open={open} />
+            <Pull value={pull}>
+              <Playing now={now} open={open} />
+            </Pull>
           </View>
         </GestureDetector>
       </Animated.View>

@@ -160,7 +160,8 @@ export function Feature({
           <Turned url={url} seed={seed} size={height} />
         </View>
         <View style={{ padding: 20, paddingRight: height * 0.55, minHeight: height, justifyContent: 'space-between' }}>
-          <Text kind="meta" ink="secondary">
+          {/* larger text wraps here rather than reach the picture. */}
+          <Text kind="meta" ink="secondary" style={{ marginRight: height * 0.15 }}>
             {eyebrow}
           </Text>
           <View style={{ gap: 14 }}>

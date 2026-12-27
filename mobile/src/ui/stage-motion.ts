@@ -1,3 +1,5 @@
+import { createContext } from 'react';
+import type { PanGesture } from 'react-native-gesture-handler';
 import { makeMutable, ReduceMotion, withSpring } from 'react-native-reanimated';
 
 /** how far up the full player is: 0 away, 1 over the whole screen. the dock,
@@ -17,3 +19,6 @@ export function settleStage(open: boolean, velocity = 0) {
     }),
   );
 }
+
+/** the pull that closes the player, for whatever scrolls inside it to hold back. */
+export const Pull = createContext<PanGesture | null>(null);

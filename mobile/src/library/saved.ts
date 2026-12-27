@@ -1,6 +1,7 @@
 // which songs, albums, artists, playlists and podcasts are in the library.
 // rows ask as they appear and are answered in batches.
 
+import { useEffect } from 'react';
 import { create } from 'zustand';
 import { ask, on } from '@/engine';
 import { idOf, kindOf } from '@/lib/words';
@@ -46,8 +47,13 @@ async function flush() {
   }
 }
 
-export const useSaved = (uri: string | null | undefined) =>
-  useSavedStore((s) => (uri ? (s.saved[uri] ?? null) : null));
+/** whether it is saved, asking Spotify if nothing has yet. */
+export function useSaved(uri: string | null | undefined) {
+  useEffect(() => {
+    if (uri) check([uri]);
+  }, [uri]);
+  return useSavedStore((s) => (uri ? (s.saved[uri] ?? null) : null));
+}
 
 export const isSaved = (uri: string) => useSavedStore.getState().saved[uri] ?? false;
 

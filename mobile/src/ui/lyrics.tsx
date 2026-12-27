@@ -1,5 +1,6 @@
-import { type ComponentRef, useEffect, useRef, useState } from 'react';
-import { type LayoutChangeEvent, ScrollView, View } from 'react-native';
+import { type ComponentRef, use, useEffect, useRef, useState } from 'react';
+import { type LayoutChangeEvent, View } from 'react-native';
+import { ScrollView } from 'react-native-gesture-handler';
 import { useReducedMotion } from 'react-native-reanimated';
 import type { Lyrics } from '@/engine/types';
 import { useTranslation } from '@/library/queries';
@@ -9,6 +10,7 @@ import { Melt } from './art';
 import { Button } from './button';
 import { Notice } from './page';
 import { Press } from './press';
+import { Pull } from './stage-motion';
 import { Text } from './text';
 import { useTone } from './tone';
 
@@ -69,6 +71,7 @@ export function LyricsView({
   const tops = useRef<number[]>([]);
   const [following, setFollowing] = useState(true);
   const still = useReducedMotion();
+  const pull = use(Pull);
 
   const recentre = (animated: boolean) => {
     if (!following || !lyrics.synced) return;
@@ -82,6 +85,8 @@ export function LyricsView({
     <View style={{ height }}>
       <ScrollView
         ref={scroll}
+        // a flick here reads on; only outside the words does it close the player.
+        block={pull ?? undefined}
         showsVerticalScrollIndicator={false}
         onScrollBeginDrag={() => setFollowing(false)}
         // the first layout, and a translation arriving, both move the lines.

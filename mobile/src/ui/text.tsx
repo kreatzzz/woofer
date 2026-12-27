@@ -4,8 +4,8 @@ import { useTone } from './tone';
 // one family, set by size: large type is drawn together, small type is left
 // as it is. the names are the font files', which is what both systems match.
 const KINDS = {
-  display: { fontFamily: 'Figtree-Bold', fontSize: 34, lineHeight: 37, letterSpacing: -0.75 },
-  title: { fontFamily: 'Figtree-Bold', fontSize: 27, lineHeight: 31, letterSpacing: -0.55 },
+  display: { fontFamily: 'Figtree-Bold', fontSize: 34, lineHeight: 41, letterSpacing: -0.75 },
+  title: { fontFamily: 'Figtree-Bold', fontSize: 27, lineHeight: 33, letterSpacing: -0.55 },
   section: { fontFamily: 'Figtree-Bold', fontSize: 21, lineHeight: 26, letterSpacing: -0.4 },
   name: { fontFamily: 'Figtree-SemiBold', fontSize: 16, lineHeight: 21, letterSpacing: -0.15 },
   row: { fontFamily: 'Figtree-Medium', fontSize: 16, lineHeight: 21, letterSpacing: -0.1 },

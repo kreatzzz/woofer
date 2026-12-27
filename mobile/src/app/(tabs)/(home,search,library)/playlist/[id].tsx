@@ -1,8 +1,6 @@
 import { useLocalSearchParams } from 'expo-router';
-import { useEffect } from 'react';
 import { counted, ownerOf, pick, plain, sizeOf } from '@/lib/words';
 import { usePlaylist, usePlaylistRows } from '@/library/queries';
-import { check } from '@/library/saved';
 import { openMenu } from '@/nav';
 import { play, usePlayer } from '@/playback/store';
 import { Waiting } from '@/ui/page';
@@ -23,8 +21,6 @@ export default function PlaylistPage() {
   const editable = mine || list?.collaborative;
   const size = (list && sizeOf(list)) ?? rows.total;
   const about = plain(list?.description ?? '');
-
-  useEffect(() => check([uri]), [uri]);
 
   return (
     <Room

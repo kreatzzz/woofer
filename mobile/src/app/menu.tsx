@@ -37,7 +37,9 @@ function Menu({ thing }: { thing: Thing }) {
   const me = usePlayer((s) => s.user?.id);
   const saved = useSaved(item.uri);
   const { art, sub } = facts(thing);
-  const palette = useThingPalette(art, item.uri, 'raised');
+  // over the full player, which is dark in either theme, menus are too.
+  const stage = useNav((s) => s.stage);
+  const palette = useThingPalette(art, item.uri, 'raised', stage ? true : undefined);
   const mine = kind === 'playlist' && item.owner.id === me;
   const episode = kind === 'track' && isEpisode(item) ? item : null;
   const song = kind === 'track' && !isEpisode(item) ? item : null;

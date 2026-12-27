@@ -89,3 +89,7 @@ export type Thing =
   | { kind: 'playlist'; item: Playlist }
   | { kind: 'artist'; item: Artist }
   | { kind: 'show'; item: Show };
+
+/** words as they are compared: no capitals, no accents. */
+export const folded = (text: string) =>
+  text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();

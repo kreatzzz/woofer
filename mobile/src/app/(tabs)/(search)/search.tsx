@@ -9,6 +9,7 @@ import { goTo, openMenu } from '@/nav';
 import { play } from '@/playback/store';
 import { PlayPill } from '@/ui/button';
 import { Chips } from '@/ui/chips';
+import { Field } from '@/ui/field';
 import { Icon } from '@/ui/icon';
 import { Ground, Notice, useDockSpace, Waiting } from '@/ui/page';
 import { IconButton, Press } from '@/ui/press';
@@ -58,55 +59,15 @@ export default function Search() {
   return (
     <Ground palette={palette}>
       <View style={{ paddingTop: top + 14, paddingBottom: 10, gap: 12 }}>
-        <View
-          style={{
-            marginHorizontal: GUTTER,
-            height: 54,
-            borderRadius: 27,
-            paddingLeft: 18,
-            paddingRight: 6,
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 12,
-            backgroundColor: palette.surface,
-          }}
-        >
-          <Icon name="search" size={21} color={palette.secondary} />
-          <TextInput
-            ref={field}
+        <View style={{ marginHorizontal: GUTTER }}>
+          <Field
+            input={field}
             value={typed}
-            onChangeText={setTyped}
-            onSubmitEditing={() => setQuery(typed.trim())}
-            placeholder="Songs, artists, podcasts"
-            placeholderTextColor={palette.dim}
-            selectionColor={palette.accent}
-            cursorColor={palette.accent}
-            returnKeyType="search"
-            autoCorrect={false}
-            autoCapitalize="none"
-            accessibilityLabel="Search Spotify"
-            maxFontSizeMultiplier={1.3}
-            style={{
-              flex: 1,
-              height: 54,
-              fontFamily: 'Figtree-Medium',
-              fontSize: 17,
-              color: palette.text,
-              outlineWidth: 0,
-            }}
+            onChange={setTyped}
+            onSubmit={() => setQuery(typed.trim())}
+            hint="Songs, artists, podcasts"
+            label="Search Spotify"
           />
-          {typed ? (
-            <IconButton
-              icon="x"
-              label="Clear"
-              size={18}
-              color={palette.secondary}
-              onPress={() => {
-                setTyped('');
-                field.current?.focus();
-              }}
-            />
-          ) : null}
         </View>
         {query ? <Chips options={SCOPES} chosen={scope} onChoose={setScope} /> : null}
       </View>

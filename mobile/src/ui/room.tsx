@@ -73,7 +73,7 @@ export function Room<T>({
   const reach = Math.min(width, height * 0.5) + (round ? 0 : top * 0.4);
 
   return (
-    <Ground palette={palette}>
+    <Ground palette={palette} picture={!round}>
       <List
         data={rows}
         renderItem={renderRow}

@@ -309,6 +309,7 @@ function step(by: number) {
 }
 
 const listOf = (uri: string | null) =>
+  (uri?.endsWith(':collection') ? mixed(3, 26).map((t) => t.uri) : undefined) ??
   records.find((r) => r.album.uri === uri || r.artist.uri === uri)?.tracks.map((t) => t.uri) ??
   lists.find((l) => l.playlist.uri === uri)?.tracks.map((t) => t.uri) ??
   shows.find((s) => s.show.uri === uri)?.episodes.map((e) => e.uri) ??

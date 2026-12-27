@@ -30,8 +30,9 @@ export function usePlayingPalette(depth: Depth, dark?: boolean) {
 }
 
 /** the colour of a thing: its artwork's, or one picked by its name. */
-export function useThingPalette(art: string | null, seed: string, depth: Depth) {
-  const dark = useDark();
+export function useThingPalette(art: string | null, seed: string, depth: Depth, always?: boolean) {
+  const system = useDark();
+  const dark = always ?? system;
   const accent = useAccent(art);
   const source = accent ?? fieldFor(seed);
   return useMemo(() => toned(source, depth, dark), [source, depth, dark]);
