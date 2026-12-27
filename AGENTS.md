@@ -88,6 +88,12 @@ cd plugins/translate && cargo build --release --target wasm32-unknown-unknown
   needs an authenticated maintainer SSH key.
   `packaging/release/prepare-packages.sh` renders the package handoff files
   from the public assets and their verified `checksums.txt`.
+- The phone app is on `feat/mobile`, not merged or released. Both apps build
+  on GitHub; Android has been through three rounds on an emulator, and iPhone
+  has been looked at in pictures of a simulator. Playback, the lock screen,
+  calls and headphones are untested until someone signs in with Premium, and
+  nothing has run on a real iPhone. The `iPhone` workflow often waits long
+  for a Mac: rerun it when its job is cancelled with no steps.
 - The marketplace site (`kreatzzz/woofer-plugins`, static) is pushed and
   ready; the user owns `usewoofer.com` and still needs to deploy on Vercel
   and point DNS (A `76.76.21.21`, `www` CNAME `cname.vercel-dns.com`).
