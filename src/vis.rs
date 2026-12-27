@@ -420,7 +420,7 @@ impl Meter {
             let (from, to) = (edge(bar), edge(bar + 1));
             // low bars are narrower than one bin, so they read between two.
             let (bin, part) = (from as usize, from.fract());
-            let mut loudest = egui::lerp(self.spectrum[bin]..=self.spectrum[bin + 1], part);
+            let mut loudest = self.spectrum[bin] * (1.0 - part) + self.spectrum[bin + 1] * part;
             for bin in from.ceil() as usize..to.ceil() as usize {
                 loudest = loudest.max(self.spectrum[bin]);
             }

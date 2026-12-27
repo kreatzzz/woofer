@@ -1,3 +1,8 @@
+[workspace]
+members = ["mobile/engine"]
+# the plugins build for wasm, each on its own.
+exclude = ["plugins", "examples"]
+
 [package]
 name = "woofer"
 version = "0.5.0"
@@ -16,28 +21,29 @@ path = "src/lib.rs"
 [[bin]]
 name = "woofer"
 path = "src/main.rs"
+required-features = ["desktop"]
 
 [dependencies]
 anyhow = "1"
 thiserror = "2"
-clap = { version = "4.5", features = ["derive"] }
+clap = { version = "4.5", features = ["derive"], optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 log = "0.4"
-env_logger = { version = "0.11", default-features = false, features = ["auto-color", "humantime"] }
+env_logger = { version = "0.11", optional = true, default-features = false, features = ["auto-color", "humantime"] }
 directories = "6"
 # The whole UI. glow keeps the binary and the dependency tree small; wgpu is
 # not needed for a 2D music client.
-eframe = { version = "0.36", default-features = false, features = ["glow", "default_fonts", "links", "wayland", "x11", "persistence"] }
-egui = "0.36"
-egui_extras = { version = "0.36", features = ["image", "svg"] }
+eframe = { version = "0.36", optional = true, default-features = false, features = ["glow", "default_fonts", "links", "wayland", "x11", "persistence"] }
+egui = { version = "0.36", optional = true }
+egui_extras = { version = "0.36", optional = true, features = ["image", "svg"] }
 # Reading what a system font covers, so the app can borrow a face for a script
 # Inter cannot draw. skrifa is the parser epaint already rasterizes with, and
 # the version has to track epaint's or the binary compiles two copies of it;
 # memmap2 keeps the probe to the few pages of each font that answer the
 # question.
-skrifa = "0.44"
-memmap2 = "0.9"
+skrifa = { version = "0.44", optional = true }
+memmap2 = { version = "0.9", optional = true }
 # bmp is for Winamp skins, whose bitmaps are BMP files. webp is for the
 # playlist covers Spotify's CDN serves that way.
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "bmp", "webp"] }
@@ -47,13 +53,14 @@ flate2 = "1"
 # Filling glyph outlines with no anti-aliasing for the Winamp playlist's
 # text (src/ui/winamp/pixel_text.rs). Already compiled for the SVG icons
 # through egui_extras and resvg, so this adds no code to the build.
-tiny-skia = "0.11"
+tiny-skia = { version = "0.11", optional = true }
 # Spotify playback and Connect. rustls everywhere so the client links one TLS
 # stack and builds without OpenSSL on every platform.
 #
 # The crates come from the fork pinned under [patch.crates-io] below.
-librespot-core = { version = "0.8", default-features = false, features = ["rustls-tls-native-roots"] }
-librespot-playback = { version = "0.8", default-features = false, features = ["rodio-backend", "rustls-tls-native-roots"] }
+# Which certificates TLS trusts is chosen per platform further down.
+librespot-core = { version = "0.8", default-features = false }
+librespot-playback = { version = "0.8", default-features = false, features = ["rodio-backend"] }
 librespot-connect = { version = "0.8", default-features = false }
 librespot-metadata = { version = "0.8", default-features = false }
 librespot-protocol = { version = "0.8", default-features = false }
@@ -63,7 +70,7 @@ librespot-protocol = { version = "0.8", default-features = false }
 # so nothing new is compiled.
 rodio = { version = "0.21", default-features = false, features = ["playback"] }
 cpal = "0.16"
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "json", "gzip", "http2", "blocking"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "gzip", "http2", "blocking"] }
 # `fs` is used by the playlist cache in `backend.rs`. On Linux the
 # mpris-server dependency happens to turn it on, which is why leaving it out
 # built there and nowhere else.
@@ -75,7 +82,7 @@ sha1 = "0.10"
 sha2 = "0.10"
 base64 = "0.22"
 rand = "0.9"
-open = "5"
+open = { version = "5", optional = true }
 percent-encoding = "2"
 urlencoding = "2"
 jiff = "0.2"
@@ -90,12 +97,24 @@ ctr = "0.9"
 # pinning the minor keeps the host and the SDK compiled against one API.
 wasmi = "0.31"
 
-[target.'cfg(not(target_os = "linux"))'.dependencies]
+# Desktops trust the system's certificates. A phone's store is out of a native
+# library's reach, so there Mozilla's list is built in.
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+librespot-core = { version = "0.8", default-features = false, features = ["rustls-tls-native-roots"] }
+librespot-playback = { version = "0.8", default-features = false, features = ["rustls-tls-native-roots"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots"] }
+
+[target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
+librespot-core = { version = "0.8", default-features = false, features = ["rustls-tls-webpki-roots"] }
+librespot-playback = { version = "0.8", default-features = false, features = ["rustls-tls-webpki-roots"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots"] }
+
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 # The tray item and the desktop's media controls on Windows and macOS, so
 # closing the window keeps the music playing there too. Linux has ksni and
 # mpris-server below.
-tray-icon = { version = "0.24", default-features = false }
-souvlaki = { version = "0.8", default-features = false }
+tray-icon = { version = "0.24", optional = true, default-features = false }
+souvlaki = { version = "0.8", optional = true, default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # Serving AppKit while no window exists: the status item and Dock reopen
@@ -109,9 +128,9 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 windows-sys = { version = "0.60", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-ksni = { version = "0.3", features = ["blocking"] }
+ksni = { version = "0.3", optional = true, features = ["blocking"] }
 librespot-playback = { version = "0.8", default-features = false, features = ["rodio-backend", "pulseaudio-backend", "rustls-tls-native-roots"] }
-mpris-server = { version = "0.10", features = ["tokio"] }
+mpris-server = { version = "0.10", optional = true, features = ["tokio"] }
 
 # The icon and version information Windows shows for the executable.
 [target.'cfg(windows)'.build-dependencies]
@@ -121,8 +140,26 @@ winresource = "0.1"
 tokio = { version = "1", features = ["test-util"] }
 
 [features]
+default = ["desktop"]
+# The window, tray, media keys and command line. The phone app builds the
+# library without it and brings its own interface.
+desktop = [
+    "dep:clap",
+    "dep:eframe",
+    "dep:egui",
+    "dep:egui_extras",
+    "dep:env_logger",
+    "dep:ksni",
+    "dep:memmap2",
+    "dep:mpris-server",
+    "dep:open",
+    "dep:skrifa",
+    "dep:souvlaki",
+    "dep:tiny-skia",
+    "dep:tray-icon",
+]
 # Sample data and screenshot flags; never part of a release build.
-demo = []
+demo = ["desktop"]
 
 [patch.crates-io]
 # crmne/librespot `spotifast-dev`, which upstream plays through: librespot's dev

@@ -1,0 +1,664 @@
+{
+ "records": [
+  {
+   "name": "Fragments",
+   "artist": "Bonobo",
+   "portrait": "https://is1-ssl.mzstatic.com/image/thumb/AMCArtistImages211/v4/bb/06/ac/bb06acac-dfca-084b-c621-b237c66043f0/ami-identity-a457abd3c1a866c75d07089ac3e9ff27-2026-07-08T09-27-52.264Z_cropped.png",
+   "released": "2022-01-14",
+   "label": "2022 Ninja Tune",
+   "cover": "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/dc/a8/30/dca830e9-9ebd-6702-395c-0284e1ac6f87/dj.njmgrfro.png",
+   "total": 12,
+   "tracks": [
+    [
+     "Polyghost",
+     108800,
+     false
+    ],
+    [
+     "Shadows",
+     285093,
+     false
+    ],
+    [
+     "Rosewood",
+     242773,
+     false
+    ],
+    [
+     "Otomo",
+     371520,
+     false
+    ],
+    [
+     "Tides",
+     226147,
+     false
+    ],
+    [
+     "Elysian",
+     182293,
+     false
+    ],
+    [
+     "Closer",
+     311867,
+     false
+    ],
+    [
+     "Age of Phase",
+     342053,
+     false
+    ],
+    [
+     "From You",
+     210280,
+     false
+    ],
+    [
+     "Counterpart",
+     332733,
+     false
+    ],
+    [
+     "Sapien",
+     243320,
+     false
+    ],
+    [
+     "Day by Day",
+     224933,
+     false
+    ]
+   ],
+   "accent": [
+    187,
+    83,
+    78
+   ]
+  },
+  {
+   "name": "Mordechai",
+   "artist": "Khruangbin",
+   "portrait": "https://is1-ssl.mzstatic.com/image/thumb/AMCArtistImages221/v4/98/87/5e/98875e42-670b-08f3-3a73-ea99ccc449e7/ami-identity-3979fd9bdeb8c70264ac7766c24afde3-2025-10-31T16-51-56.100Z_cropped.png",
+   "released": "2020-06-26",
+   "label": "2020 Dead Oceans, Inc. In Association with Night Time Stories, Ltd.",
+   "cover": "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/94/a7/44/94a74465-1fe9-b897-a1ed-99b2e5b3b497/656605149363.jpg",
+   "total": 10,
+   "tracks": [
+    [
+     "First Class",
+     286998,
+     false
+    ],
+    [
+     "Time (You and I)",
+     342189,
+     false
+    ],
+    [
+     "Connaissais de Face",
+     260733,
+     false
+    ],
+    [
+     "Father Bird, Mother Bird",
+     185165,
+     false
+    ],
+    [
+     "If There is No Question",
+     353108,
+     false
+    ]
+   ],
+   "accent": [
+    203,
+    147,
+    106
+   ]
+  },
+  {
+   "name": "All Melody",
+   "artist": "Nils Frahm",
+   "portrait": "https://is1-ssl.mzstatic.com/image/thumb/AMCArtistImages211/v4/72/00/ba/7200ba82-49e2-00ba-406a-6b0e4ad90899/b979350b-4e0a-46fa-a948-dd60d979225b.jpg",
+   "released": "2018-01-26",
+   "label": "2018 Erased Tapes Records Ltd.",
+   "cover": "https://is1-ssl.mzstatic.com/image/thumb/Music124/v4/82/4f/16/824f16c4-eea7-71ef-ec3b-6b68ad3be0a0/4050486114421_cover.jpg",
+   "total": 12,
+   "tracks": [
+    [
+     "The Whole Universe Wants to Be Touched",
+     117712,
+     false
+    ],
+    [
+     "Sunson",
+     550312,
+     false
+    ],
+    [
+     "A Place",
+     421776,
+     false
+    ],
+    [
+     "My Friend the Forest",
+     316167,
+     false
+    ],
+    [
+     "Human Range",
+     419056,
+     false
+    ]
+   ],
+   "accent": [
+    128,
+    83,
+    67
+   ]
+  },
+  {
+   "name": "Sometimes I Might Be Introvert",
+   "artist": "Little Simz",
+   "portrait": "https://is1-ssl.mzstatic.com/image/thumb/AMCArtistImages221/v4/7b/2a/6a/7b2a6a6a-4f8b-92f4-3cd4-ec77b347b7b0/ami-identity-df736ca37be09229a925ca89daaf250a-2025-02-20T13-59-40.675Z_cropped.png",
+   "released": "2021-09-03",
+   "label": "2021 AGE 101 MUSIC under exclusive license to AWAL Recordings Ltd",
+   "cover": "https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/08/14/88/0814883a-444f-6447-3eec-6753eb129d5e/5056167162674_1.jpg",
+   "total": 19,
+   "tracks": [
+    [
+     "Introvert",
+     362653,
+     true
+    ],
+    [
+     "Woman",
+     269413,
+     true
+    ],
+    [
+     "Two Worlds Apart",
+     178067,
+     true
+    ],
+    [
+     "I Love You, I Hate You",
+     255693,
+     true
+    ],
+    [
+     "Little Q, Pt. 1 (Interlude)",
+     68413,
+     false
+    ]
+   ],
+   "accent": [
+    174,
+    113,
+    4
+   ]
+  },
+  {
+   "name": "Promises",
+   "artist": "Floating Points",
+   "portrait": "https://is1-ssl.mzstatic.com/image/thumb/Music116/v4/9e/a6/38/9ea63846-1638-77eb-b757-972c14e783c4/pr_source.png",
+   "released": "2021-03-26",
+   "label": "2021 Luaka Bop, Inc",
+   "cover": "https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/af/dc/6b/afdc6b88-b275-de4e-3098-63dff171dffb/680899009720.jpg",
+   "total": 9,
+   "tracks": [
+    [
+     "Movement 1",
+     384152,
+     false
+    ],
+    [
+     "Movement 2",
+     151328,
+     false
+    ],
+    [
+     "Movement 3",
+     152089,
+     false
+    ],
+    [
+     "Movement 4",
+     151771,
+     false
+    ],
+    [
+     "Movement 5",
+     265224,
+     false
+    ]
+   ],
+   "accent": [
+    220,
+    220,
+    213
+   ]
+  },
+  {
+   "name": "Immunity",
+   "artist": "Jon Hopkins",
+   "portrait": "https://is1-ssl.mzstatic.com/image/thumb/AMCArtistImages221/v4/8a/84/87/8a848748-b681-0e49-871e-f1fe41cde7f6/ami-identity-d46f0aeaaea827915e4f9a743ec6e09d-2026-03-30T11-02-35.261Z_cropped.png",
+   "released": "2013-05-31",
+   "label": "2013 Domino Recording Co Ltd",
+   "cover": "https://is1-ssl.mzstatic.com/image/thumb/Music116/v4/78/c7/d5/78c7d516-d9a7-0cb9-1fee-0b53dfc74d96/887830017664.png",
+   "total": 8,
+   "tracks": [
+    [
+     "We Disappear",
+     289453,
+     false
+    ],
+    [
+     "Open Eye Signal",
+     468587,
+     false
+    ],
+    [
+     "Breathe This Air",
+     329907,
+     false
+    ],
+    [
+     "Collider",
+     561693,
+     false
+    ],
+    [
+     "Abandon Window",
+     297493,
+     false
+    ]
+   ],
+   "accent": [
+    141,
+    80,
+    78
+   ]
+  },
+  {
+   "name": "Untitled (Black Is)",
+   "artist": "SAULT",
+   "portrait": "https://is1-ssl.mzstatic.com/image/thumb/Features125/v4/14/72/9c/14729cee-135a-b138-b470-f5de444ff4a2/pr_source.png",
+   "released": "2020-06-19",
+   "label": "2020 Forever Living Originals",
+   "cover": "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/66/f1/98/66f19821-f899-77e5-4daa-32a8e877d649/859740074815_cover.jpg",
+   "total": 20,
+   "tracks": [
+    [
+     "Out the Lies",
+     121024,
+     false
+    ],
+    [
+     "Stop Dem",
+     218243,
+     false
+    ],
+    [
+     "Hard Life",
+     273613,
+     false
+    ],
+    [
+     "Don't Shoot Guns Down",
+     112621,
+     false
+    ],
+    [
+     "Wildfires",
+     206947,
+     false
+    ]
+   ],
+   "accent": [
+    13,
+    12,
+    11
+   ]
+  },
+  {
+   "name": "There Is Love in You",
+   "artist": "Four Tet",
+   "portrait": "https://is1-ssl.mzstatic.com/image/thumb/Features115/v4/f9/72/96/f972960a-06fb-6438-e3df-1604461dbc08/mzl.pdagxjol.jpg",
+   "released": "2010-01-25",
+   "label": "2010 Text Records",
+   "cover": "https://is1-ssl.mzstatic.com/image/thumb/Music128/v4/a3/f1/79/a3f17926-28ca-c3a2-6487-77595e677376/5034202025450_cover.jpg",
+   "total": 9,
+   "tracks": [
+    [
+     "Angel Echoes",
+     239433,
+     false
+    ],
+    [
+     "Love Cry",
+     553500,
+     false
+    ],
+    [
+     "Circling",
+     317068,
+     false
+    ],
+    [
+     "Pablo's Heart",
+     11992,
+     false
+    ],
+    [
+     "Sing",
+     408706,
+     false
+    ]
+   ],
+   "accent": [
+    146,
+    100,
+    44
+   ]
+  },
+  {
+   "name": "Parsley, Sage, Rosemary and Thyme",
+   "artist": "Simon & Garfunkel",
+   "portrait": "https://is1-ssl.mzstatic.com/image/thumb/Features115/v4/47/41/1c/47411cf9-32ff-959b-02be-fbe00c968193/mza_7848672410060520739.png",
+   "released": "1966-10-10",
+   "label": "1966 Columbia Records",
+   "cover": "https://is1-ssl.mzstatic.com/image/thumb/Music113/v4/06/f4/d2/06f4d208-642e-75c0-d905-1ac98e7d441c/886447797075.jpg",
+   "total": 12,
+   "tracks": [
+    [
+     "Scarborough Fair / Canticle",
+     194045,
+     false
+    ],
+    [
+     "Patterns",
+     166087,
+     false
+    ],
+    [
+     "Cloudy",
+     137556,
+     false
+    ],
+    [
+     "Homeward Bound",
+     152895,
+     false
+    ],
+    [
+     "The Big Bright Green Pleasure Machine",
+     166240,
+     false
+    ]
+   ],
+   "accent": [
+    169,
+    147,
+    95
+   ]
+  }
+ ],
+ "podcasts": [
+  {
+   "name": "Rework",
+   "publisher": "37signals",
+   "about": "A podcast by 37signals about the better way to work and run your business.",
+   "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/38/1e/8f/381e8feb-1792-2077-5ef3-5e585a90236f/mza_8734524631489083.jpg",
+   "total": 372,
+   "episodes": [
+    [
+     "One-way Doors",
+     1115000,
+     "2026-08-26",
+     "Not every decision deserves a long deliberation."
+    ],
+    [
+     "Competing with giants, the end of SaaS & other listener questions",
+     1611000,
+     "2026-08-19",
+     "Fresh listener questions are on the table this week."
+    ],
+    [
+     "Rapid Fire Q&A with Jason Fried and David Heinemeier Hansson",
+     1170000,
+     "2026-08-12",
+     "No prep, no filters, just questions."
+    ],
+    [
+     "We'll do it live",
+     1563000,
+     "2026-08-05",
+     "Showing off your product in real time, with real customers, changes everything."
+    ],
+    [
+     "What's the worst that could happen?",
+     1538000,
+     "2026-07-29",
+     "Many entrepreneurs spend more time worrying about what could go wrong than actually finding out."
+    ],
+    [
+     "Start Here: Building a better onboarding experience",
+     903000,
+     "2026-07-22",
+     "Getting a new customer through the door is one thing, but making sure they understand how things work is another."
+    ],
+    [
+     "Don't write it down",
+     1337000,
+     "2026-07-15",
+     "Customer feedback is valuable, but not all of it deserves a spot on your to-do list."
+    ],
+    [
+     "AI Challenges in Software Development",
+     1923000,
+     "2026-07-01",
+     "AI didn't just speed up the development of Basecamp 5, it changed how it was built."
+    ],
+    [
+     "Launch Details and Decisions",
+     1882000,
+     "2026-06-24",
+     "Basecamp 5 is out in the world!"
+    ],
+    [
+     "Clearing the decks for launch",
+     1723000,
+     "2026-05-13",
+     "With the launch of Basecamp 5 approaching, 37signals co-founders Jason Fried and David Heinemeier Hansson discuss what happens inside their company when it enters “launch mode.” They talk about temporarily shifting prior"
+    ],
+    [
+     "Easy to leave",
+     1538000,
+     "2026-04-08",
+     "Making it easy for customers to leave might sound like the wrong move, but it's actually a sign of confidence."
+    ],
+    [
+     "Pencils down",
+     1599000,
+     "2026-04-01",
+     "Knowing when to stop is harder than it sounds."
+    ],
+    [
+     "Bring your AI agents to Basecamp",
+     1030000,
+     "2026-03-25",
+     "Opening things up changes how people use your product."
+    ],
+    [
+     "Business beyond profit",
+     1471000,
+     "2026-03-18",
+     "Profit matters, but it’s not the whole story."
+    ],
+    [
+     "Built on Intuition",
+     1750000,
+     "2026-03-11",
+     "Not every product decision comes from a spreadsheet."
+    ]
+   ],
+   "accent": [
+    213,
+    120,
+    124
+   ]
+  },
+  {
+   "name": "Song Exploder",
+   "publisher": "Hrishikesh Hirway",
+   "about": "Musicians take apart their songs, and piece by piece, tell the story of how they were made.",
+   "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts221/v4/05/7b/35/057b3588-c74c-0334-d8ef-c6b8166d4afc/mza_12324100546486323942.jpg",
+   "total": 386,
+   "episodes": [
+    [
+     "Post Malone - I Fall Apart",
+     1347000,
+     "2026-12-23",
+     "Austin Post, AKA Post Malone, is a singer, rapper, and songwriter with three number 1 albums, 18 Grammy nominations, and over 80 million albums sold."
+    ],
+    [
+     "Hans Zimmer - Dune",
+     1764000,
+     "2026-12-16",
+     "Dune Part 3 comes out in theaters this month, and so I wanted to go back and revisit the episode that I made with composer Hans Zimmer."
+    ],
+    [
+     "Madison Cunningham - My Full Name",
+     1475000,
+     "2026-12-09",
+     "Madison Cunningham is a Grammy-winning singer and songwriter from California."
+    ],
+    [
+     "Erykah Badu and The Alchemist - I Just Play a Part",
+     1598000,
+     "2026-11-25",
+     "Erykah Badu is a singer, songwriter, and producer."
+    ],
+    [
+     "Mastodon - Your Ghost Again",
+     1738000,
+     "2026-11-11",
+     "The band Mastodon formed in 2000 in Atlanta, Georgia."
+    ],
+    [
+     "Jason Mantzoukas & Hrishikesh Hirway on 'In the Last Hour of Light'",
+     2617000,
+     "2026-11-04",
+     "A conversation with the people who made it."
+    ]
+   ],
+   "accent": [
+    230,
+    166,
+    33
+   ]
+  },
+  {
+   "name": "The Rest Is History",
+   "publisher": "Goalhanger",
+   "about": "Tom Holland and Dominic Sandbrook tell the stories of the past.",
+   "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts211/v4/12/e4/4e/12e44e6e-f250-0621-75c4-668fda6c48a3/mza_9347628783012573828.jpg",
+   "total": 1041,
+   "episodes": [
+    [
+     "Dickens: The Story That Made Christmas (Part 2)",
+     4160000,
+     "2026-12-24",
+     "How did the ghosts of Charles Dickens’ own past inspire his masterpiece, A Christmas Carol?"
+    ],
+    [
+     "Dickens: How He Became Britain’s Greatest Writer (Part 1)",
+     4824000,
+     "2026-12-21",
+     "Why was Charles Dickens’ family history so checkered?"
+    ],
+    [
+     "Watergate: Nixon’s Downfall (Part 4)",
+     6124000,
+     "2026-12-17",
+     "Why was President Richard Nixon’s resignation on the 8th of August 1974 such a landmark moment in the history of America?"
+    ],
+    [
+     "Watergate: The Cover-Up Unravels (Part 3)",
+     4600000,
+     "2026-12-14",
+     "Why did Vice President Spiro Agnew’s sudden confession of bribery and tax fraud serve as Nixon’s best insurance policy against impeachment?"
+    ],
+    [
+     "Watergate: The Most Disastrous Burglary In History (Part 2)",
+     4652000,
+     "2026-12-10",
+     "Who were the characters at the heart of the Watergate scandal?"
+    ],
+    [
+     "The Vietnam War: How America Walked Into Disaster (Part 1)",
+     3741000,
+     "2026-12-09",
+     "How did Richard Nixon’s background as supply officer in the Pacific theatre influence the start of his political career and his term as Vice President under Dwight D."
+    ]
+   ],
+   "accent": [
+    135,
+    41,
+    71
+   ]
+  },
+  {
+   "name": "Darknet Diaries",
+   "publisher": "Jack Rhysider",
+   "about": "True stories from the dark side of the internet.",
+   "cover": "https://is1-ssl.mzstatic.com/image/thumb/Podcasts122/v4/3a/80/a7/3a80a7db-5620-f77b-9935-016e61cc2fbc/mza_9399859904175514567.jpg",
+   "total": 198,
+   "episodes": [
+    [
+     "NoirNet 2",
+     2101000,
+     "2026-12-15",
+     "A holiday special: NoirNet 2."
+    ],
+    [
+     "S1REN",
+     3886000,
+     "2026-12-01",
+     "S1REN breaks into some of the most secure places in the U.S., and companies pay her to do it."
+    ],
+    [
+     "Blackshades",
+     2357000,
+     "2026-11-03",
+     "What if you got infected by a friend who wanted to spy on you?"
+    ],
+    [
+     "Ricky",
+     4815000,
+     "2026-10-20",
+     "Imagine driving down the road and your phone loses signal."
+    ],
+    [
+     "Conti",
+     3557000,
+     "2026-10-06",
+     "The word Conti struck fear in IT departments across the world."
+    ],
+    [
+     "LOW - Now Available",
+     219000,
+     "2026-09-22",
+     "After 8 years, LOW is finally here."
+    ]
+   ],
+   "accent": [
+    200,
+    22,
+    21
+   ]
+  }
+ ]
+}

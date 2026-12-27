@@ -44,6 +44,21 @@ pub enum ApiError {
     Decode(String),
 }
 
+/// What the phone app is told: the sentence to show, and the status when
+/// Spotify gave one.
+impl serde::Serialize for ApiError {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct as _;
+        let mut error = serializer.serialize_struct("ApiError", 2)?;
+        error.serialize_field("message", &self.to_string())?;
+        error.serialize_field("status", &self.status())?;
+        error.end()
+    }
+}
+
 impl ApiError {
     pub fn status(&self) -> Option<u16> {
         match self {
@@ -160,7 +175,8 @@ impl WebTokens {
 }
 
 /// What to start playing.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Deserialize)]
+#[serde(default)]
 pub struct PlayRequest {
     pub context_uri: Option<String>,
     pub uris: Vec<String>,

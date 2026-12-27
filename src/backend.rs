@@ -71,7 +71,7 @@ pub enum AuthStatus {
     Failed(String),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub enum RemoteAction {
     Play,
     Pause,
@@ -83,7 +83,7 @@ pub enum RemoteAction {
     Repeat,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Deserialize)]
 pub enum ApiRequest {
     Devices,
     PlaybackState {
@@ -265,7 +265,7 @@ impl ApiRequest {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize)]
 pub enum ApiResponse {
     Me(ApiResult<User>),
     Devices(ApiResult<Vec<Device>>),
@@ -420,6 +420,9 @@ pub enum ApiResponse {
     },
 }
 
+/// Takes one answer to the side that asked for it.
+type Reply = Box<dyn FnOnce(ApiResponse) + Send>;
+
 pub enum Command {
     /// Start (or restart) the Web API sign-in in the browser.
     SignIn,
@@ -433,6 +436,12 @@ pub enum Command {
     RestartEngine(EngineConfig),
     Player(PlayerCommand),
     Api(ApiRequest),
+    /// A request whose answer goes to whoever asked rather than to the event
+    /// stream, for the phone app, which waits on each one.
+    Ask {
+        request: ApiRequest,
+        reply: Reply,
+    },
     Accent {
         url: String,
     },
@@ -475,6 +484,7 @@ pub enum Command {
     ActivateReceiver(Box<crate::zeroconf::Receiver>),
     /// Ask GitHub whether a newer release exists. Manual checks report every
     /// outcome; scheduled checks only announce a newer release.
+    #[cfg(feature = "desktop")]
     CheckForUpdates {
         manual: bool,
     },
@@ -534,6 +544,9 @@ pub struct TranslateRequest {
 }
 
 pub enum Event {
+    /// A page to show in a browser. The engine opens it itself on a desktop.
+    #[cfg(not(feature = "desktop"))]
+    OpenUrl(String),
     Auth(AuthStatus),
     Playback(LocalPlayback),
     /// Receivers seen on the local network that Spotify has not listed.
@@ -557,6 +570,7 @@ pub enum Event {
     },
     Error(String),
     /// GitHub answered an update check, or the request failed.
+    #[cfg(feature = "desktop")]
     UpdateChecked {
         manual: bool,
         result: Result<Option<crate::updates::Release>, String>,
@@ -634,6 +648,7 @@ pub struct Waker(Arc<WakerState>);
 
 #[derive(Default)]
 struct WakerState {
+    #[cfg(feature = "desktop")]
     window: std::sync::Mutex<Option<egui::Context>>,
     /// a wake that arrived while there was no window to repaint.
     woken: std::sync::Mutex<bool>,
@@ -641,15 +656,18 @@ struct WakerState {
 }
 
 impl Waker {
+    #[cfg(feature = "desktop")]
     pub fn attach(&self, ctx: &egui::Context) {
         *self.0.window.lock().unwrap_or_else(|p| p.into_inner()) = Some(ctx.clone());
     }
 
+    #[cfg(feature = "desktop")]
     pub fn detach(&self) {
         *self.0.window.lock().unwrap_or_else(|p| p.into_inner()) = None;
     }
 
     pub fn wake(&self) {
+        #[cfg(feature = "desktop")]
         if let Some(ctx) = self
             .0
             .window
@@ -887,6 +905,14 @@ impl Worker {
         }
     }
 
+    /// Shows a sign-in page: in the browser, or through the app on a phone.
+    fn show_page(&self, url: String) {
+        #[cfg(feature = "desktop")]
+        open_in_browser(url);
+        #[cfg(not(feature = "desktop"))]
+        self.emit(Event::OpenUrl(url));
+    }
+
     fn emit(&self, event: Event) {
         let _ = self.events.send(event);
         self.waker.wake();
@@ -932,7 +958,8 @@ impl Worker {
                         "Local playback isn't set up on this computer yet".into(),
                     )),
                 },
-                Command::Api(request) => self.dispatch(request),
+                Command::Api(request) => self.dispatch(request, None),
+                Command::Ask { request, reply } => self.dispatch(request, Some(reply)),
                 Command::Accent { url } => self.accent(url),
                 Command::WebSignedIn { source, token } => {
                     if self.authorizing_source == Some(source) {
@@ -985,6 +1012,7 @@ impl Worker {
                 Command::RetryEngine { generation } => self.retry_engine(generation),
                 Command::DiscoverReceivers => self.discover_receivers(),
                 Command::ActivateReceiver(receiver) => self.activate_receiver(*receiver),
+                #[cfg(feature = "desktop")]
                 Command::CheckForUpdates { manual } => self.check_for_updates(manual),
                 Command::Lyrics(request) => self.fetch_lyrics(*request),
                 Command::LoadPlaylistCache { id } => self.load_playlist_cache(id),
@@ -1211,7 +1239,7 @@ impl Worker {
                 url: flow.url.clone(),
             }));
         }
-        open_in_browser(flow.url.clone());
+        self.show_page(flow.url.clone());
         let http = self.http.clone();
         let events = self.events.clone();
         let waker = self.waker.clone();
@@ -1478,7 +1506,7 @@ impl Worker {
             self.emit(Event::Playback(LocalPlayback::Connecting));
         } else if let Some(url) = self.playback_url.clone() {
             // the approval page may have been closed; show it again.
-            open_in_browser(url);
+            self.show_page(url);
             self.emit(Event::Playback(LocalPlayback::Authorizing));
         } else if !self.signed_in || self.cancel_signin.is_some() {
             self.emit(Event::Playback(LocalPlayback::Failed(
@@ -1520,7 +1548,7 @@ impl Worker {
         self.cancel_signin = Some(cancel_tx);
         self.playback_url = Some(flow.url.clone());
         self.emit(Event::Playback(LocalPlayback::Authorizing));
-        open_in_browser(flow.url.clone());
+        self.show_page(flow.url.clone());
         let http = self.http.clone();
         let events = self.events.clone();
         let waker = self.waker.clone();
@@ -1751,6 +1779,7 @@ impl Worker {
         });
     }
 
+    #[cfg(feature = "desktop")]
     fn check_for_updates(&self, manual: bool) {
         let events = self.events.clone();
         let waker = self.waker.clone();
@@ -1927,7 +1956,7 @@ impl Worker {
 
     // ---- api ----------------------------------------------------------------
 
-    fn dispatch(&self, request: ApiRequest) {
+    fn dispatch(&self, request: ApiRequest, reply: Option<Reply>) {
         let api = Arc::clone(&self.api);
         let background_api = Arc::clone(&self.background_api);
         let background = request.background();
@@ -1950,7 +1979,12 @@ impl Worker {
                     )));
                 }
             }
-            let _ = events.send(Event::Api(Box::new(response)));
+            match reply {
+                Some(reply) => reply(response),
+                None => {
+                    let _ = events.send(Event::Api(Box::new(response)));
+                }
+            }
             waker.wake();
         });
     }
@@ -1984,6 +2018,7 @@ fn engine_retry_delay(retries: usize) -> Duration {
     Duration::from_secs(ENGINE_RETRY_DELAYS[retries.min(ENGINE_RETRY_DELAYS.len() - 1)])
 }
 
+#[cfg(feature = "desktop")]
 /// Opens a page off the runtime's workers and waits for the launcher: a
 /// detached `xdg-open` child stays a zombie on Linux until Woofer exits.
 fn open_in_browser(url: String) {

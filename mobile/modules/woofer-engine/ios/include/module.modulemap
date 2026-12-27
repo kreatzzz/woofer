@@ -1,0 +1,4 @@
+module WooferMobile {
+  header "woofer_mobile.h"
+  export *
+}

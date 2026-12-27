@@ -105,7 +105,8 @@ fn hex(bytes: &[u8]) -> String {
 const AUDIO_KEY_REFUSED: &str =
     "Spotify refused the key for this song. Wait a few minutes, then play it again";
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Playback {
     #[default]
     Stopped,
@@ -114,7 +115,8 @@ pub enum Playback {
     Paused,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum RepeatMode {
     #[default]
     Off,
@@ -148,7 +150,8 @@ impl RepeatMode {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct LocalTrack {
     pub uri: String,
     pub title: String,
@@ -231,7 +234,8 @@ impl LocalState {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Deserialize)]
+#[serde(default, rename_all = "camelCase")]
 pub struct LoadSpec {
     pub context_uri: Option<String>,
     pub uris: Vec<String>,
@@ -543,7 +547,11 @@ impl Engine {
 
         let connect_config = ConnectConfig {
             name: config.device_name.clone(),
-            device_type: DeviceType::Computer,
+            device_type: if cfg!(any(target_os = "android", target_os = "ios")) {
+                DeviceType::Smartphone
+            } else {
+                DeviceType::Computer
+            },
             initial_volume: config.initial_volume,
             disable_volume: false,
             volume_steps: 64,

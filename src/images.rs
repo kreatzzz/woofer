@@ -12,14 +12,19 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+#[cfg(feature = "desktop")]
 use egui::load::{Bytes, BytesLoadResult, BytesLoader, BytesPoll, LoadError};
 use sha1::{Digest, Sha1};
 
 /// How much artwork to hold, counted as egui holds it: decoded, and once more
 /// as a texture. Several full pages of covers fit, so nothing on screen is ever
 /// thrown away and fetched back.
+#[cfg_attr(not(feature = "desktop"), allow(dead_code))]
 const HELD_BYTES: usize = 128 * 1024 * 1024;
 const MAX_ART_BYTES: usize = 8 * 1024 * 1024;
+/// The phone app draws its own covers and only keeps the files, so it never
+/// fills these in.
+#[cfg_attr(not(feature = "desktop"), allow(dead_code))]
 enum Entry {
     Pending,
     Ready {
@@ -62,6 +67,7 @@ impl ArtLoader {
         self.inner.fetch(url).await
     }
 
+    #[cfg(feature = "desktop")]
     /// Lets go of the artwork seen longest ago once there is more than
     /// `HELD_BYTES` of it, and of failures, so they are tried again.
     pub fn evict(&self, ctx: &egui::Context) {
@@ -113,6 +119,7 @@ impl ArtLoader {
 }
 
 /// Which artwork to let go of so the rest fits `budget`, oldest first.
+#[cfg_attr(not(feature = "desktop"), allow(dead_code))]
 fn over_budget(mut held: Vec<(String, Instant, usize)>, budget: usize) -> Vec<String> {
     let mut total: usize = held.iter().map(|(_, _, size)| size).sum();
     held.sort_by_key(|(_, last_used, _)| *last_used);
@@ -202,6 +209,7 @@ impl Inner {
         Ok(Arc::from(bytes))
     }
 
+    #[cfg(feature = "desktop")]
     fn start(self: &Arc<Self>, ctx: &egui::Context, url: String) {
         let loader = Arc::clone(self);
         let ctx = ctx.clone();
@@ -224,6 +232,7 @@ impl Inner {
     }
 }
 
+#[cfg(feature = "desktop")]
 impl BytesLoader for ArtLoader {
     fn id(&self) -> &'static str {
         "woofer::ArtLoader"

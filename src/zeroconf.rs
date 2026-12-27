@@ -39,7 +39,7 @@ type HmacSha1 = Hmac<Sha1>;
 type Aes128Ctr = ctr::Ctr128BE<aes::Aes128>;
 
 /// A receiver found on the network.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, Deserialize)]
 pub struct Receiver {
     /// The name it advertises, e.g. "House Spotify".
     pub name: String,

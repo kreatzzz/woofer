@@ -12,7 +12,7 @@ pub const QUERY_HASH: &str = "4bc52527bb77a5f8bbb9afe491e9aa725698d29ab73bff58d4
 pub const ENDPOINT: &str = "https://api-partner.spotify.com/pathfinder/v2/query";
 
 /// What the overview adds to an artist page.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
 pub struct ArtistOverview {
     /// The wide banner some artists set; `None` for the rest.
     pub header: Option<String>,

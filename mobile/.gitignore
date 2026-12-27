@@ -1,0 +1,9 @@
+node_modules/
+.expo/
+dist/
+expo-env.d.ts
+/android/
+/ios/
+# built from ../src by scripts/engine-*.sh.
+modules/woofer-engine/android/src/main/jniLibs/
+modules/woofer-engine/ios/*.xcframework/

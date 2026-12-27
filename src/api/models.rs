@@ -49,8 +49,8 @@ impl<T> Page<T> {
 }
 
 /// A cursor-paginated collection (followed artists, recently played).
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
-#[serde(bound(deserialize = "T: Deserialize<'de>"))]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+#[serde(bound(deserialize = "T: Deserialize<'de>", serialize = "T: Serialize"))]
 pub struct CursorPage<T> {
     #[serde(default = "Vec::new", deserialize_with = "skip_nulls")]
     pub items: Vec<T>,
@@ -58,7 +58,7 @@ pub struct CursorPage<T> {
     pub cursors: Option<Cursors>,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 pub struct Cursors {
     #[serde(default)]
     pub after: Option<String>,
@@ -461,34 +461,34 @@ impl PlaylistItem {
     }
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 pub struct SavedTrack {
     #[serde(default)]
     pub added_at: Option<String>,
     pub track: Track,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 pub struct SavedAlbum {
     pub album: Album,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 pub struct SavedShow {
     pub show: Show,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 pub struct SavedEpisode {
     pub episode: Episode,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 pub struct FollowedArtists {
     pub artists: CursorPage<Artist>,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 pub struct PlayHistory {
     pub track: Track,
     #[serde(default)]
@@ -520,14 +520,14 @@ pub struct Device {
     pub kind: String,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 pub struct DeviceList {
     #[serde(default)]
     #[serde(deserialize_with = "skip_nulls")]
     pub devices: Vec<Device>,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 pub struct PlaybackState {
     #[serde(default)]
     pub device: Option<Device>,
@@ -546,7 +546,7 @@ pub struct PlaybackState {
     pub item: Option<PlayableItem>,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 pub struct Queue {
     #[serde(default)]
     pub currently_playing: Option<PlayableItem>,
@@ -554,7 +554,7 @@ pub struct Queue {
     pub queue: Vec<PlayableItem>,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 pub struct SearchResults {
     #[serde(default)]
     pub tracks: Option<Page<Track>>,
@@ -614,37 +614,37 @@ impl User {
     }
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 pub struct TopTracks {
     #[serde(default, deserialize_with = "skip_nulls")]
     pub tracks: Vec<Track>,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 pub struct RelatedArtists {
     #[serde(default, deserialize_with = "skip_nulls")]
     pub artists: Vec<Artist>,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 pub struct Recommendations {
     #[serde(default, deserialize_with = "skip_nulls")]
     pub tracks: Vec<Track>,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 pub struct SnapshotId {
     #[serde(default)]
     pub snapshot_id: Option<String>,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 pub struct ApiErrorBody {
     #[serde(default)]
     pub error: ApiErrorDetail,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 pub struct ApiErrorDetail {
     #[serde(default)]
     #[serde(deserialize_with = "null_default")]
