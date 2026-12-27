@@ -27,5 +27,5 @@ bun run ios
 ```
 
 `EXPO_PUBLIC_SAMPLE=1` uses the sample records on a phone too. GitHub builds
-both apps on every push that touches them; the `Mobile` workflow keeps the
-Android APKs and the simulator app as artifacts.
+both apps on every push that touches them. The `Mobile` workflow keeps the
+Android APKs, and `iPhone` the simulator app.

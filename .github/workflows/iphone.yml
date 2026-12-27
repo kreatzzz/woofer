@@ -1,0 +1,75 @@
+name: iPhone
+
+on:
+  push:
+    branches: [main, feat/mobile]
+    paths: [mobile/**, src/**, Cargo.toml, Cargo.lock, .github/workflows/iphone.yml]
+  pull_request:
+    paths: [mobile/**, src/**, Cargo.toml, Cargo.lock, .github/workflows/iphone.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: iphone-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  EXPO_NO_TELEMETRY: 1
+
+jobs:
+  ios:
+    name: ios (${{ matrix.mac }})
+    runs-on: ${{ matrix.mac }}
+    # GitHub is often short of one kind of Mac or the other.
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-15-intel, macos-26]
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: oven-sh/setup-bun@v2
+      - name: Use the newest Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | grep -vi beta | sort -V | tail -1)"
+          xcodebuild -version
+      - run: scripts/engine-ios.sh
+      - run: bun install --frozen-lockfile
+      - run: bunx expo prebuild --platform ios --no-install
+      - run: cd ios && pod install
+      - name: Build for the simulator
+        run: |
+          set -o pipefail
+          xcodebuild -workspace ios/Woofer.xcworkspace -scheme Woofer -configuration Release \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO \
+            | tee xcodebuild.log | grep -E "error:|warning: .*woofer|BUILD" || { tail -60 xcodebuild.log; exit 1; }
+      - name: Open it on an iPhone simulator
+        run: |
+          mkdir -p out
+          phone=$(xcrun simctl list devices available -j \
+            | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
+          xcrun simctl boot "$phone"
+          xcrun simctl bootstatus "$phone" -b
+          app=build/Build/Products/Release-iphonesimulator/Woofer.app
+          xcrun simctl install "$phone" "$app"
+          xcrun simctl launch "$phone" com.usewoofer.app
+          sleep 20
+          xcrun simctl io "$phone" screenshot out/welcome.png
+          xcrun simctl spawn "$phone" launchctl list | grep com.usewoofer.app
+          ditto -c -k --keepParent "$app" out/Woofer-simulator.zip
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: woofer-ios-simulator-${{ matrix.mac }}
+          path: |
+            mobile/out/*
+            mobile/xcodebuild.log
