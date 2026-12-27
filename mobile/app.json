@@ -24,7 +24,8 @@
         "NSLocalNetworkUsageDescription": "Woofer looks for speakers on your network that can play your music.",
         "NSBonjourServices": [
           "_spotify-connect._tcp"
-        ]
+        ],
+        "UIViewControllerBasedStatusBarAppearance": true
       }
     },
     "android": {

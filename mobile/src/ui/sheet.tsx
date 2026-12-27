@@ -6,6 +6,8 @@ import { useNav } from '@/nav';
 import { Text } from './text';
 import { On, usePlayingPalette } from './tone';
 
+const IOS = Platform.OS === 'ios';
+
 /** a sheet over the page, in the colour of what it is about. */
 export function Sheet({
   title,
@@ -29,10 +31,16 @@ export function Sheet({
   const { height } = useWindowDimensions();
   return (
     <On palette={palette}>
+      {/* an iPhone keeps room for its home bar beneath the sheet's own foot. */}
+      {IOS ? (
+        <View
+          style={{ position: 'absolute', top: '100%', left: 0, right: 0, height: 80, marginTop: -1, backgroundColor: palette.ground }}
+        />
+      ) : null}
       <View
         style={{
           backgroundColor: palette.ground,
-          paddingBottom: fill ? 0 : Math.max(bottom, 14) + 6,
+          paddingBottom: fill ? 0 : IOS ? 4 : Math.max(bottom, 14) + 6,
           borderTopLeftRadius: 30,
           borderTopRightRadius: 30,
           overflow: 'hidden',
