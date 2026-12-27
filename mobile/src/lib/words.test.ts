@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { clock, count, day, length, pick, plain } from './words';
+import { clock, count, day, length, pick, plain, signed, standIn, folded } from './words';
 
 describe('words', () => {
   test('time reads the way people say it', () => {
@@ -27,5 +27,20 @@ describe('words', () => {
     expect(pick(images, 200)).toBe('300');
     expect(pick(images, 900)).toBe('640');
     expect(pick([], 1)).toBeNull();
+  });
+
+  test('a name is found without its accents or capitals', () => {
+    expect(folded('Björk')).toBe('bjork');
+  });
+
+  test('a notice is signed once', () => {
+    expect(signed({ text: '2022 Ninja Tune', type: 'P' })).toBe('℗ 2022 Ninja Tune');
+    expect(signed({ text: '(C) 2022 Ninja Tune', type: 'C' })).toBe('(C) 2022 Ninja Tune');
+  });
+
+  test('a song only the player knows still has a menu', () => {
+    const now = { uri: 'spotify:track:abc', title: 'Otomo', artists: [], duration: 1000, episode: false };
+    expect(standIn(now)).toMatchObject({ type: 'track', id: 'abc', name: 'Otomo', is_local: false });
+    expect(standIn({ ...now, uri: 'spotify:episode:abc', episode: true }).type).toBe('episode');
   });
 });

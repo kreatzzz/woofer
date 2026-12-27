@@ -1,4 +1,4 @@
-import type { Album, Artist, Image, Playable, Playlist, Show, Track } from '@/engine/types';
+import type { Album, Artist, ArtistRef, Image, Playable, Playlist, Show, Track } from '@/engine/types';
 
 /** 3:07, or 1:02:09 past the hour. */
 export function clock(ms: number) {
@@ -97,3 +97,24 @@ export const folded = (text: string) =>
 /** Spotify writes the mark into some notices and leaves it out of others. */
 export const signed = ({ text, type }: { text: string; type: string }) =>
   /^\s*(©|℗|\([cp]\))/i.test(text) ? text : `${type === 'P' ? '℗' : '©'} ${text}`;
+
+/** enough of a song to act on, for when only the player has told of it. */
+export function standIn(now: {
+  uri: string;
+  title: string;
+  artists: ArtistRef[];
+  duration: number;
+  episode: boolean;
+}): Playable {
+  const common = { id: idOf(now.uri), uri: now.uri, name: now.title, duration_ms: now.duration, explicit: false };
+  return now.episode
+    ? { ...common, type: 'episode', description: '', images: [], release_date: null, resume_point: null, show: null }
+    : {
+        ...common,
+        type: 'track',
+        artists: now.artists,
+        album: null,
+        is_local: now.uri.startsWith('spotify:local'),
+        is_playable: null,
+      };
+}

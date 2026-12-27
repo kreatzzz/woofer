@@ -73,6 +73,8 @@ type State = {
   user: User | null;
   player: LocalPlayback;
   now: Now | null;
+  /** the playing song in full, once a page or Spotify has told of it. */
+  song: Playable | Track | null;
   position: Position;
   /** the list the song comes from. */
   context: string | null;
@@ -95,6 +97,7 @@ export const usePlayer = create<State>(() => ({
   user: null,
   player: { status: 'unavailable' },
   now: null,
+  song: null,
   position: { ms: 0, at: 0 },
   context: null,
   shuffle: modes?.shuffle ?? false,
@@ -139,8 +142,9 @@ export function remember(items: Iterable<Playable | Track | null | undefined>) {
     if (seen.size > 5_000) seen.delete(seen.keys().next().value!);
     if (item?.uri) seen.set(item.uri, item);
   }
+  // one of them may be the song that plays.
+  if (get().now && !get().song) refresh();
 }
-export const known = (uri: string) => seen.get(uri);
 
 const localId = () => {
   const { player } = get();
@@ -250,6 +254,8 @@ function refresh() {
   const position = playing?.position ?? { ms: last?.ms ?? 0, at: 0 };
   if (!(now && before.now ? same(now, before.now) : now === before.now)) next.now = now;
   if (!same(position, before.position)) next.position = position;
+  const song = (now && seen.get(now.uri)) ?? null;
+  if (song !== before.song) next.song = song;
 
   const reported = freshRemote()?.state.context?.uri ?? null;
   // the engine never names the list it plays, so what was asked for stands.
@@ -270,7 +276,8 @@ function refresh() {
   if (volume !== before.volume) next.volume = volume;
 
   if (Object.keys(next).length) usePlayer.setState(next);
-  if (playing) learn(playing.now);
+  // the last song waits until the player can be asked about it.
+  if (now) learn(now);
   if (playing && !playing.now.loading) note(playing.now);
 }
 
@@ -281,7 +288,7 @@ export function positionNow() {
   return Math.min(now.duration, position.ms + Date.now() - position.at);
 }
 
-/** a song from another device or a radio has no page behind it, so its album
+/** a song from another device, a radio or the last time has no page behind it, so its album
  *  and its artists are asked for. */
 let asked = '';
 function learn(now: Now) {

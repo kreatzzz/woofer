@@ -5,10 +5,11 @@ import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { interpolate, useAnimatedStyle } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
+import { standIn } from '@/lib/words';
 import { useLyrics } from '@/library/queries';
 import { useSaved, setSaved } from '@/library/saved';
 import { closeStage, go, goTo, openMenu, openSheet, useNav } from '@/nav';
-import { known, next, previous, setRepeat, setShuffle, toggle, usePlayer, type Now } from '@/playback/store';
+import { next, previous, setRepeat, setShuffle, toggle, usePlayer, type Now } from '@/playback/store';
 import { Melt, MeltedArt } from './art';
 import { PlayPill } from './button';
 import { Icon } from './icon';
@@ -88,7 +89,7 @@ function Playing({ now, open }: { now: Now; open: boolean }) {
   const [translating, setTranslating] = useState(false);
   const [controls, setControls] = useState(400);
   const inner = Math.min(width - 48, 480);
-  const song = known(now.uri);
+  const song = usePlayer((s) => s.song);
   const album = song && 'album' in song ? (song.album?.name ?? '') : '';
   const lyrics = useLyrics(words && !now.episode ? { ...now, album } : null);
   // the picture takes what the controls leave, and is cropped a little to do it.
@@ -135,9 +136,7 @@ function Playing({ now, open }: { now: Now; open: boolean }) {
             label="More for this song"
             color="#fff"
             size={24}
-            onPress={() => {
-              if (song) openMenu({ kind: 'track', item: song });
-            }}
+            onPress={() => openMenu({ kind: 'track', item: song ?? standIn(now) })}
           />
         </View>
       </View>

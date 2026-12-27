@@ -3,7 +3,7 @@
 
 import { type Href, router } from 'expo-router';
 import { go, openMenu, openSheet, openStage, useNav } from '@/nav';
-import { toggle, usePlayer, known } from '@/playback/store';
+import { toggle, usePlayer } from '@/playback/store';
 
 const STOP = 20_000;
 
@@ -21,7 +21,7 @@ const stops: (() => void)[] = [
   () => openSheet('/queue'),
   () => {
     router.back();
-    const song = known(usePlayer.getState().now?.uri ?? '');
+    const song = usePlayer.getState().song;
     setTimeout(() => song && openMenu({ kind: 'track', item: song }), 1_500);
   },
   () => {
