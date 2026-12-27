@@ -419,3 +419,19 @@ A pass over the signed-in app on Windows, adding no new surfaces.
   `feat/signed-updates` branch, should that change.
 - Windows and the package files name Krish Gupta as the publisher. The licence
   and copyright lines keep Carmine Paolino, whose work Woofer is built on.
+
+## 2026-12-26 · A phone app over the same engine
+
+- Android and iPhone share one app, in `mobile/`, written with Expo and React
+  Native. The interface is new; the engine is this crate.
+- The desktop window is now the `desktop` feature, on by default. Without it
+  the crate is the backend, player and API alone, which `mobile/engine` wraps:
+  JSON orders in, JSON news out, over JNI on Android and C on iPhone.
+- The media session belongs to native code, not JavaScript, so lock-screen
+  controls, headphone buttons, calls and background playback work while the
+  interface sleeps.
+- `EXPO_PUBLIC_SAMPLE=1` runs the interface over sample records. The browser
+  always does, which is how pages are checked without a phone.
+- Test builds of the Android app are signed with Expo's public debug key. A
+  release needs a private one, kept off GitHub like any other.
+- Plugins, the equalizer, skins and themes stay on the desktop for now.

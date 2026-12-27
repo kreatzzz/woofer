@@ -43,6 +43,7 @@ marketplace, and a UI direction the upstream maintainer does not want. Read
 | `src/demo.rs` | Sample data, `--demo-page/--demo-show/--demo-shot`, and the headless render test |
 | `plugins/sdk` | `woofer-plugin-sdk`: `register_plugin!` macro + offline wasmi test harness |
 | `plugins/*` | The SDK and official provider crates; reviewed Wasm is published separately in the catalog |
+| `mobile/` | The phone app (Expo). `engine/` wraps this crate without its `desktop` feature, `modules/woofer-engine/` is the Kotlin and Swift side, `src/` the interface |
 | `docs/plugins.md` | The whole plugin design (ABI, arities, sandbox limits, marketplace) |
 | `docs/dev/decisions.md` | Every decision, dated |
 | `docs/dev/release-plan.md` | How verified assets become a public release, then Homebrew / AUR / winget entries |

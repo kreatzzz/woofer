@@ -105,7 +105,8 @@ jobs:
           if-no-files-found: error
 
   ios:
-    runs-on: macos-latest
+    # GitHub is often short of its Arm Macs.
+    runs-on: macos-15-intel
     timeout-minutes: 90
     defaults:
       run:
@@ -115,6 +116,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - uses: oven-sh/setup-bun@v2
+      - name: Use the newest Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | grep -vi beta | sort -V | tail -1)"
+          xcodebuild -version
       - run: scripts/engine-ios.sh
       - run: bun install --frozen-lockfile
       - run: bunx expo prebuild --platform ios --no-install

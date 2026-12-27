@@ -132,6 +132,26 @@ wherever there is no artwork.
 - Presses give at once, hovers fade over 120 ms, sleeves swell over 240 ms.
 - A new page fades in over 240 ms and is legible from its first frame.
 
+## Phone app, December 2026
+
+The phone app is the desktop's sibling: the same colour from artwork, Phosphor
+icons, print-like sleeves and green poster, laid out for a thumb. It lives in
+`mobile/src/ui`, and `mobile/src/theme/color.ts` is the port of `src/theme.rs`.
+
+- **Rooms.** Each page takes its colour from its own artwork, which melts into
+  the ground. Pages without artwork keep a trace of what is playing.
+- **The dock.** One floating, rounded piece holds the playing song and the
+  tabs. Pages scroll beneath it. It grows into the full player when tapped or
+  dragged, and the cover travels with it, always following the finger.
+- **The stage.** The full player's seek line is a wave while music plays and
+  settles flat when it pauses. The audio meter is the desktop's.
+- **Touch.** Pressing shrinks a control slightly and at once. Targets are at
+  least 44 points. Swiping down closes the player and the sheets.
+- **Movement.** Springs for what a finger moves, short ease-outs for the rest,
+  nothing between tabs. With reduced motion, things fade instead of travel.
+- **Haptics.** One light tap for a commit: a like, a switch, a seek that lands.
+- **Words.** Sentence case everywhere, never small spaced capitals.
+
 ## Marketing-site direction
 
 The docs and landing site translate Woofer's speed and trust into a more
