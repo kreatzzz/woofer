@@ -9,7 +9,7 @@ import { change, useSettings } from '@/settings';
 import { Art } from '@/ui/art';
 import { Button } from '@/ui/button';
 import { Chips } from '@/ui/chips';
-import { Ground, PageTitle, useDockSpace } from '@/ui/page';
+import { Ground, PageTitle, Under, useDockSpace } from '@/ui/page';
 import { GUTTER, MenuRow } from '@/ui/row';
 import { Switch } from '@/ui/switch';
 import { Text } from '@/ui/text';
@@ -68,7 +68,10 @@ export default function SettingsPage() {
 
   return (
     <Ground palette={palette}>
-      <PageTitle title="Settings" back />
+      <View style={{ zIndex: 1 }}>
+        <PageTitle title="Settings" back />
+        <Under />
+      </View>
       <ScrollView
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"

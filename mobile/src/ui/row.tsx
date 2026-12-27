@@ -13,25 +13,33 @@ import { useTone } from './tone';
 export const GUTTER = 20;
 
 /** three bars that move while a song sounds, and rest when it doesn't. */
+// three heights at rest, or a paused song would look like a menu of dots.
+const BARS = [
+  { ms: 520, rest: 0.5 },
+  { ms: 760, rest: 0.95 },
+  { ms: 610, rest: 0.68 },
+];
+
 export function Sounding({ playing, color }: { playing: boolean; color: string }) {
   return (
     <View style={{ width: 16, height: 14, flexDirection: 'row', gap: 2.5, alignItems: 'center' }}>
-      {[520, 760, 610].map((ms) => (
-        <SoundingBar key={ms} ms={ms} playing={playing} color={color} />
+      {BARS.map(({ ms, rest }) => (
+        <SoundingBar key={ms} ms={ms} rest={rest} playing={playing} color={color} />
       ))}
     </View>
   );
 }
 
-function SoundingBar({ ms, playing, color }: { ms: number; playing: boolean; color: string }) {
+function SoundingBar({ ms, rest, playing, color }: { ms: number; rest: number; playing: boolean; color: string }) {
   const still = useReducedMotion();
-  const reach = useSharedValue(0.3);
+  const reach = useSharedValue(rest);
   useEffect(() => {
     if (playing && !still) {
+      reach.set(0.3);
       reach.set(withRepeat(withTiming(1, { duration: ms, easing: Easing.inOut(Easing.sin) }), -1, true));
-    } else reach.set(withTiming(playing ? 0.7 : 0.3, { duration: 160 }));
+    } else reach.set(withTiming(rest, { duration: 160 }));
     return () => cancelAnimation(reach);
-  }, [playing, still, ms, reach]);
+  }, [playing, still, ms, rest, reach]);
   const style = useAnimatedStyle(() => ({ transform: [{ scaleY: reach.get() }] }));
   return <Animated.View style={[{ width: 3.6, height: 14, borderRadius: 2, backgroundColor: color }, style]} />;
 }

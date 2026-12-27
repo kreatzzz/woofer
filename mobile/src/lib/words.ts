@@ -93,3 +93,7 @@ export type Thing =
 /** words as they are compared: no capitals, no accents. */
 export const folded = (text: string) =>
   text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+/** Spotify writes the mark into some notices and leaves it out of others. */
+export const signed = ({ text, type }: { text: string; type: string }) =>
+  /^\s*(©|℗|\([cp]\))/i.test(text) ? text : `${type === 'P' ? '℗' : '©'} ${text}`;

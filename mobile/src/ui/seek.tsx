@@ -135,13 +135,6 @@ export function SeekLine({ width }: { width: number }) {
     <View>
       <GestureDetector gesture={gesture}>
         <View
-          accessible
-          accessibilityRole="adjustable"
-          accessibilityLabel="Position in the song"
-          accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
-          onAccessibilityAction={(e) =>
-            seek(positionNow() + (e.nativeEvent.actionName === 'increment' ? 15_000 : -15_000))
-          }
           hitSlop={{ left: 8, right: 8 }}
           style={{ width, height: HEIGHT, justifyContent: 'center' }}
         >
@@ -193,7 +186,18 @@ function Times({ dragged, duration }: { dragged: number | null; duration: number
   }, [position]);
   const at = dragged === null ? ms : dragged * duration;
   return (
-    <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: -6 }}>
+    // a screen reader moves through the song here, where the time is known.
+    <View
+      accessible
+      accessibilityRole="adjustable"
+      accessibilityLabel="Position in the song"
+      accessibilityValue={{ text: `${clock(at)} of ${clock(duration)}` }}
+      accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+      onAccessibilityAction={(e) =>
+        seek(positionNow() + (e.nativeEvent.actionName === 'increment' ? 15_000 : -15_000))
+      }
+      style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: -6 }}
+    >
       <Text kind="small" ink={dragged === null ? 'dim' : 'text'} style={TABULAR}>
         {clock(at)}
       </Text>

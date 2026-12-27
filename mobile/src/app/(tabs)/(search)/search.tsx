@@ -3,7 +3,7 @@ import { Keyboard, ScrollView, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { SearchResults } from '@/engine/types';
 import { keep, recall } from '@/lib/store';
-import { kindOfAlbum, names, ownerOf, pick, type Thing } from '@/lib/words';
+import { folded, kindOfAlbum, names, ownerOf, pick, type Thing } from '@/lib/words';
 import { useSearch, useTopArtists } from '@/library/queries';
 import { goTo, openMenu } from '@/nav';
 import { play } from '@/playback/store';
@@ -11,7 +11,7 @@ import { PlayPill } from '@/ui/button';
 import { Chips } from '@/ui/chips';
 import { Field } from '@/ui/field';
 import { Icon } from '@/ui/icon';
-import { Ground, Notice, useDockSpace, Waiting } from '@/ui/page';
+import { Ground, Notice, Under, useDockSpace, Waiting } from '@/ui/page';
 import { IconButton, Press } from '@/ui/press';
 import { GUTTER, SongRow, ThingRow } from '@/ui/row';
 import { Feature, Person, SectionTitle, Shelf, Sleeve } from '@/ui/sleeve';
@@ -58,7 +58,7 @@ export default function Search() {
 
   return (
     <Ground palette={palette}>
-      <View style={{ paddingTop: top + 14, paddingBottom: 10, gap: 12 }}>
+      <View style={{ paddingTop: top + 14, paddingBottom: 10, gap: 12, zIndex: 1 }}>
         <View style={{ marginHorizontal: GUTTER }}>
           <Field
             input={field}
@@ -70,6 +70,7 @@ export default function Search() {
           />
         </View>
         {query ? <Chips options={SCOPES} chosen={scope} onChoose={setScope} /> : null}
+        <Under />
       </View>
       <ScrollView
         keyboardShouldPersistTaps="handled"
@@ -171,9 +172,9 @@ function Suggestion({ label, onPress }: { label: string; onPress: () => void }) 
 /** the one thing the words most likely meant: something whose name they start,
  *  artists before records before lists. */
 function best(results: SearchResults, query: string): Thing | null {
-  const said = query.toLowerCase();
+  const said = folded(query);
   const named = <T extends { name: string }>(items: T[] | undefined) =>
-    items?.find((item) => item.name.toLowerCase().startsWith(said));
+    items?.find((item) => folded(item.name).startsWith(said));
   const artist = named(results.artists?.items);
   if (artist) return { kind: 'artist', item: artist };
   const album = named(results.albums?.items);

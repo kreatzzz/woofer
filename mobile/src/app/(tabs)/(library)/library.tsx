@@ -16,7 +16,7 @@ import { Print } from '@/ui/art';
 import { Button } from '@/ui/button';
 import { Chips } from '@/ui/chips';
 import { Field } from '@/ui/field';
-import { Ground, Notice, PageTitle, useDockSpace, Waiting } from '@/ui/page';
+import { Ground, Notice, PageTitle, Under, useDockSpace, Waiting } from '@/ui/page';
 import { IconButton, Press } from '@/ui/press';
 import { GUTTER, ThingRow } from '@/ui/row';
 import { Text } from '@/ui/text';
@@ -107,7 +107,7 @@ export default function Library() {
           </View>
         }
       />
-      <View style={{ paddingBottom: 10, gap: 12 }}>
+      <View style={{ paddingBottom: 10, gap: 12, zIndex: 1 }}>
         {finding ? (
           <View style={{ marginHorizontal: GUTTER, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <View style={{ flex: 1 }}>
@@ -117,6 +117,7 @@ export default function Library() {
           </View>
         ) : null}
         <Chips options={KINDS} chosen={kind} onChoose={setKind} />
+        <Under />
       </View>
       <FlashList
         key={kind}

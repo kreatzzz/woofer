@@ -1,5 +1,5 @@
 import { useLocalSearchParams } from 'expo-router';
-import { day, counted, kindOfAlbum, length, names, pick } from '@/lib/words';
+import { day, counted, kindOfAlbum, length, names, pick, signed } from '@/lib/words';
 import { useAlbum } from '@/library/queries';
 import { goTo, openMenu } from '@/nav';
 import { play } from '@/playback/store';
@@ -73,7 +73,7 @@ export default function AlbumPage() {
             <Text kind="meta" ink="dim">
               Released {day(album.release_date)}
             </Text>
-            {[...new Set(album.copyrights.map((c) => c.text))].map((text) => (
+            {[...new Set(album.copyrights.map(signed))].map((text) => (
               <Text key={text} kind="small" ink="dim">
                 {text}
               </Text>

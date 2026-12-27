@@ -36,7 +36,7 @@ export default function Welcome() {
     <View style={{ flex: 1, backgroundColor: GREEN }}>
       <StatusBar style="dark" />
       <Waves width={width} height={height} />
-      <View style={{ paddingTop: top + 26, paddingHorizontal: 26, gap: 22 }}>
+      <View style={{ paddingTop: top + 26, paddingHorizontal: 26, gap: 20 }}>
         <Logo size={46} color={POSTER_INK} />
         <Text
           accessibilityRole="header"
@@ -44,7 +44,9 @@ export default function Welcome() {
           style={{
             fontFamily: 'Figtree-Bold',
             fontSize: big,
-            lineHeight: big * 0.96,
+            lineHeight: big * 0.98,
+            // Android cuts letters off at the foot of the last line.
+            paddingBottom: big * 0.16,
             letterSpacing: -big * 0.045,
             color: POSTER_INK,
           }}
@@ -83,7 +85,7 @@ export default function Welcome() {
           </Text>
         </Press>
         <Text kind="meta" style={{ color: POSTER_INK, textAlign: 'center' }}>
-          You sign in on Spotify's own page. Playing music needs Premium.
+          You sign in on Spotify's own page.{'\n'}Playing music needs Premium.
         </Text>
       </View>
     </View>

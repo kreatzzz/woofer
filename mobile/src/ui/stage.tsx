@@ -91,8 +91,8 @@ function Playing({ now, open }: { now: Now; open: boolean }) {
   const song = known(now.uri);
   const album = song && 'album' in song ? (song.album?.name ?? '') : '';
   const lyrics = useLyrics(words && !now.episode ? { ...now, album } : null);
-  // the picture takes what the controls leave, and never more than a square.
-  const picture = Math.min(width * 1.06, height - controls + 40);
+  // the picture takes what the controls leave, and is cropped a little to do it.
+  const picture = Math.min(width * 1.24, height - controls + 56);
   const room = height - controls - top - 52;
   // a tall screen lets the controls breathe instead of leaving a gap.
   const air = Math.min(1, Math.max(0, (height - top - bottom - 640) / 160));
@@ -105,7 +105,7 @@ function Playing({ now, open }: { now: Now; open: boolean }) {
       <Melt
         color="rgb(0, 0, 0)"
         up
-        style={{ position: 'absolute', top: 0, left: 0, right: 0, height: top + 70, opacity: words ? 0 : 0.38 }}
+        style={{ position: 'absolute', top: 0, left: 0, right: 0, height: top + 70, opacity: words ? 0 : 0.55 }}
       />
 
       <View
@@ -183,7 +183,10 @@ function Playing({ now, open }: { now: Now; open: boolean }) {
                 </Line>
               </Press>
             </View>
-            <Heart uri={now.uri} />
+            {/* the drawn heart, not its touch area, lines up with the edge. */}
+            <View style={{ marginRight: -8 }}>
+              <Heart uri={now.uri} />
+            </View>
           </View>
 
           <View style={{ marginTop: 6 + air * 10 }}>

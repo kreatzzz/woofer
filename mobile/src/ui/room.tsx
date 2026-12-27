@@ -151,7 +151,7 @@ function Head({
           <Melt
             color={tone.ground}
             up
-            style={{ position: 'absolute', top: 0, left: 0, right: 0, height: top + 34, opacity: 0.62 }}
+            style={{ position: 'absolute', top: 0, left: 0, right: 0, height: top + 44, opacity: 0.8 }}
           />
         </Animated.View>
       )}
@@ -197,7 +197,7 @@ function Bar({ title, from, scrolled }: { title: string; from: number; scrolled:
           <Animated.View
             pointerEvents="none"
             style={[
-              { position: 'absolute', inset: 2, borderRadius: 22, backgroundColor: tone.ground },
+              { position: 'absolute', inset: 2, borderRadius: 22, backgroundColor: tone.overlay },
               chip,
             ]}
           />

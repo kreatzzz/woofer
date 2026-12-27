@@ -61,6 +61,16 @@ export function Ground({
   );
 }
 
+/** lets a list melt away beneath the head that stands over it. put it last in
+ *  the head, which has to stand in front. */
+export const Under = () => (
+  <Melt
+    color={useTone().ground}
+    up
+    style={{ position: 'absolute', left: 0, right: 0, bottom: -16, height: 17 }}
+  />
+);
+
 /** the head of a page that has no artwork of its own. */
 export function PageTitle({ title, end, back = false }: { title: string; end?: ReactNode; back?: boolean }) {
   const { top } = useSafeAreaInsets();
