@@ -9,8 +9,12 @@ export type Depth =
   | 'quiet'
   /** a playlist, album, artist or podcast page. */
   | 'room'
-  /** what floats over either: the player, a card, a sheet. */
+  /** a sheet over any of them: nearly neutral, so its rows lead. */
+  | 'sheet'
+  /** what floats and is small: a pill, the ground of a mark. */
   | 'raised';
+
+export type Inks = readonly [string, string, string];
 
 export type Palette = {
   ground: string;
@@ -26,7 +30,10 @@ export type Palette = {
   onAccent: string;
   /** a solid step forward from the ground, for menus. */
   overlay: string;
-  print: string;
+  /** the three inks of a mark that stands on its own, and of one sunk into
+   *  the page. */
+  mark: Inks;
+  faint: Inks;
 };
 
 export const SIGNATURE: Rgb = [0x54, 0xe5, 0x96];
@@ -80,9 +87,12 @@ function deepened(hue: number) {
 export const css = ([r, g, b]: Rgb, alpha = 1) =>
   alpha === 1 ? `rgb(${r}, ${g}, ${b})` : `rgba(${r}, ${g}, ${b}, ${alpha})`;
 
+const mix = (a: Rgb, b: Rgb, share: number) =>
+  a.map((v, i) => Math.round(v + (b[i]! - v) * share)) as unknown as Rgb;
+
 const GROUNDS = {
-  dark: { quiet: [0.185, 0.018], room: [0.305, 0.095], raised: [0.385, 0.105] },
-  light: { quiet: [0.985, 0.006], room: [0.915, 0.055], raised: [0.945, 0.045] },
+  dark: { quiet: [0.185, 0.018], room: [0.255, 0.044], sheet: [0.245, 0.024], raised: [0.32, 0.05] },
+  light: { quiet: [0.985, 0.006], room: [0.95, 0.026], sheet: [0.975, 0.01], raised: [0.93, 0.036] },
 } as const;
 
 const made = new Map<string, Palette>();
@@ -101,19 +111,21 @@ export function toned(source: Rgb, depth: Depth, dark: boolean): Palette {
   const ink = depth === 'quiet' ? 0.3 : 1;
   const ground = tone(l, c);
   const accent = dark ? tone(0.86, 0.105) : tone(0.45, 0.12);
+  const text = dark ? tone(0.975, 0.014) : tone(0.24, 0.05);
   const palette: Palette = {
     ground: css(ground),
     clear: css(ground, 0),
     surface: css(veil, dark ? 0.075 : 0.06),
     pressed: css(veil, dark ? 0.16 : 0.12),
     outline: css(veil, 0.14),
-    text: css(dark ? tone(0.975, 0.014) : tone(0.24, 0.05)),
+    text: css(text),
     secondary: css(dark ? tone(0.835, 0.055 * ink) : tone(0.42, 0.06 * ink)),
     dim: css(dark ? tone(0.785, 0.055 * ink) : tone(0.485, 0.055 * ink)),
     accent: css(accent),
     onAccent: css(dark ? tone(0.25, 0.07) : tone(0.985, 0.01)),
     overlay: css(dark ? tone(l + 0.075, c * 1.02) : tone(0.99, 0.008)),
-    print: css(accent, dark ? 0.2 : 0.26),
+    mark: [css(accent), css(mix(accent, ground, 0.38)), css(mix(accent, text, 0.5))],
+    faint: [css(mix(accent, ground, 0.72)), css(mix(accent, ground, 0.8)), css(mix(accent, ground, 0.86))],
   };
   made.set(key, palette);
   return palette;

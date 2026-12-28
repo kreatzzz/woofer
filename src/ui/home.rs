@@ -112,8 +112,7 @@ fn shortcut_columns(width: f32) -> usize {
         .clamp(1.0, 3.0) as usize
 }
 
-/// Places to go back to: small sleeves on their side, the artwork melting
-/// into the name set on its colour.
+/// Places to go back to: a pill each, with a round picture or its mark.
 fn shortcuts(app: &mut App, ui: &mut egui::Ui, list: &[Shortcut]) {
     let palette = app.palette;
     widgets::section_header(ui, &palette, "Jump back in", None);
@@ -144,7 +143,6 @@ fn shortcut_tile(app: &mut App, ui: &mut egui::Ui, index: usize, tile: Rect, sho
         .interact(tile, ui.id().with(("shortcut", index)), Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand);
     let hue = widgets::hue_of(app, shortcut.image.as_deref(), &shortcut.name);
-    let hue = theme::ease_color(ui.ctx(), response.id.with("hue"), hue);
     let palette = app.palette.toned(hue, theme::Depth::Raised);
     let hovered = ui.rect_contains_pointer(tile) || response.has_focus();
     let lift = ui
@@ -155,34 +153,20 @@ fn shortcut_tile(app: &mut App, ui: &mut egui::Ui, index: usize, tile: Rect, sho
     } else {
         tile
     };
-    let corner = CornerRadius::same(theme::RADIUS_PANE);
+    let corner = CornerRadius::same((TILE_HEIGHT / 2.0) as u8);
     ui.painter().rect_filled(face, corner, palette.window);
-    let art = Rect::from_min_size(face.min, vec2(TILE_HEIGHT * 1.15, face.height()));
-    let left = CornerRadius {
-        ne: 0,
-        se: 0,
-        ..corner
-    };
+    // the picture is round, so it follows the end it sits in.
+    let seat = Rect::from_center_size(
+        pos2(face.left() + TILE_HEIGHT / 2.0, face.center().y),
+        Vec2::splat(TILE_HEIGHT - 18.0),
+    );
+    let round = CornerRadius::same((seat.width() / 2.0) as u8);
     let zoom = 1.0 + 0.06 * lift;
-    let image = shortcut.image.as_deref();
-    let text_left = if widgets::paint_art(ui, image, art, left, zoom) {
-        let mut edge = art;
-        edge.min.x += art.width() * 0.4;
-        edge.max.x += 0.5;
-        widgets::paint_melt(ui.painter(), edge, palette.window, widgets::Melt::Right);
-        art.right() + 6.0
-    } else {
-        theme::paint_print(
-            ui.painter(),
-            face.shrink(1.0),
-            f32::from(theme::RADIUS_PANE - 1),
-            &shortcut.name,
-            palette.print_ink(),
-            7.0,
-            |x, _| 0.15 + x * 1.1,
-        );
-        face.left() + 22.0
-    };
+    if !widgets::paint_art(ui, shortcut.image.as_deref(), seat, round, zoom) {
+        let mark = Rect::from_center_size(seat.center(), seat.size() * 0.64);
+        theme::paint_mark(ui.painter(), mark, &shortcut.name, palette.mark());
+    }
+    let text_left = seat.right() + 14.0;
     let text_right = face.right() - 20.0 - lift * (widgets::PLAY_PILL.x - 4.0);
     let painter = ui.painter().with_clip_rect(face.intersect(ui.clip_rect()));
     for (text, y, font, ink) in [
@@ -211,10 +195,10 @@ fn shortcut_tile(app: &mut App, ui: &mut egui::Ui, index: usize, tile: Rect, sho
         );
         let id = response.id.with("play");
         let pill = Rect::from_center_size(at, size);
-        let mut over = ui.new_child(egui::UiBuilder::new().max_rect(pill));
-        over.set_opacity(lift);
-        let icon = Icon::PlayFilled;
-        played = theme::play_pill(&mut over, &palette, pill, id, icon, "Play").clicked();
+        widgets::faded(ui, lift, |ui| {
+            let icon = Icon::PlayFilled;
+            played = theme::play_pill(ui, &palette, pill, id, icon, "Play").clicked();
+        });
         if played {
             app.actions.push(Action::PlayContext {
                 uri: uri.clone(),
@@ -375,7 +359,7 @@ fn made_for_you(app: &mut App, ui: &mut egui::Ui) {
                 pick_image(&playlist.images, 300),
                 &playlist.name,
                 &subtitle,
-                false,
+                widgets::Kind::Playlist,
                 Some(&playlist.uri),
             )
             .menu(app, &playlist.uri, &playlist.name);
@@ -451,7 +435,7 @@ fn recently_played(app: &mut App, ui: &mut egui::Ui) {
                     image,
                     &track.name,
                     &artists,
-                    false,
+                    widgets::Kind::Record,
                     Some(&track.uri),
                 )
             }
@@ -501,7 +485,7 @@ fn top_artists(app: &mut App, ui: &mut egui::Ui) {
                 pick_image(&artist.images, 300),
                 &artist.name,
                 "Artist",
-                true,
+                widgets::Kind::Person,
                 Some(&artist.uri),
             )
             .menu(app, &artist.uri, &artist.name);

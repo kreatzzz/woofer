@@ -71,7 +71,7 @@ function Current() {
         backgroundColor: tone.surface,
       }}
     >
-      <Art url={now.artSmall} seed={now.uri} size={60} radius={13} />
+      <Art url={now.artSmall} seed={now.title} size={60} radius={13} />
       <View style={{ flex: 1, gap: 2 }}>
         <Line kind="name">{now.title}</Line>
         <Line kind="meta" ink="secondary">

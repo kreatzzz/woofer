@@ -64,8 +64,7 @@ internal object Engine {
 
   private fun hear(news: String) {
     interfaceHears?.invoke(news)
-    // the meter speaks 25 times a second and answers can be long; only a
-    // short line can be the player's.
+    // answers can be long; only a short line can be the player's.
     if (news.length > 4_000 || !news.contains("\"event\":\"local\"")) return
     val song = Song.from(JSONObject(news))
     main.post {

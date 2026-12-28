@@ -47,7 +47,7 @@ pub fn page(app: &mut App, ui: &mut egui::Ui) {
 }
 
 /// What is playing, across the top of the sheet: its artwork runs to the
-/// sheet's own edges and melts into the colour the list is set on. The
+/// sheet's own edges and goes out of focus into the list's ground. The
 /// whole of it opens the full player.
 fn crown(app: &mut App, ui: &mut egui::Ui, now: &NowPlaying, rect: Rect) {
     let palette = app.palette;
@@ -67,22 +67,17 @@ fn crown(app: &mut App, ui: &mut egui::Ui, now: &NowPlaying, rect: Rect) {
     };
     let art = now.art_url.as_deref().or(now.art_small.as_deref());
     if widgets::paint_art(ui, art, rect, corner, 1.0 + 0.04 * lift) {
+        let zoom = 1.0 + 0.04 * lift;
+        widgets::paint_unfocus(ui, app, art, rect, zoom, 0.2, widgets::Melt::Down);
         let mut foot = rect;
-        foot.min.y += rect.height() * 0.22;
+        foot.min.y += rect.height() * 0.42;
         foot.max.y = rect.bottom() - 26.0;
         widgets::paint_melt(ui.painter(), foot, palette.window, widgets::Melt::Down);
         let solid = rect.with_min_y(foot.bottom());
         ui.painter().rect_filled(solid, 0, palette.window);
     } else {
-        theme::paint_print(
-            ui.painter(),
-            rect.shrink(1.0),
-            f32::from(round - 1),
-            &now.title,
-            palette.print_ink(),
-            9.0,
-            |_, y| 1.2 - y * 1.4,
-        );
+        let corner = f32::from(round);
+        theme::paint_strewn(ui.painter(), rect, corner, &now.title, palette.faint_mark());
     }
     if response.clicked() {
         app.actions.push(Action::ToggleStage);

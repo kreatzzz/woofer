@@ -6,11 +6,12 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { openStage, type Tab, useNav } from '@/nav';
 import { toggle, usePlayer } from '@/playback/store';
 import { useSaved, setSaved } from '@/library/saved';
-import { Art } from './art';
+import { Art, Light } from './art';
 import { type IconName, Icon } from './icon';
 import { NAV, PLAYER } from './page';
 import { IconButton, Press } from './press';
 import { useProgress } from './seek';
+import { Rim } from './sleeve';
 import { settleStage, stage } from './stage-motion';
 import { Line, Text } from './text';
 import { On, usePlayingPalette, useTone } from './tone';
@@ -21,9 +22,11 @@ const TABS: { tab: Tab; label: string; icon: IconName }[] = [
   { tab: 'library', label: 'Library', icon: 'library' },
 ];
 
-/** the two pills that float over every page, in the playing record's colour. */
+/** the two pills that float over every page. */
 export function Dock({ onTab }: { onTab: (tab: Tab) => void }) {
-  const palette = usePlayingPalette('raised');
+  const palette = usePlayingPalette('quiet');
+  // the player stands in the light of its record, which is dark in both themes.
+  const lit = usePlayingPalette('raised', true);
   const { bottom } = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const some = usePlayer((s) => s.now !== null);
@@ -40,7 +43,11 @@ export function Dock({ onTab }: { onTab: (tab: Tab) => void }) {
           gap: 8,
         }}
       >
-        {some ? <Player width={Math.min(width - 24, 520)} /> : null}
+        {some ? (
+          <On palette={lit}>
+            <Player width={Math.min(width - 24, 520)} />
+          </On>
+        ) : null}
         <Tabs onTab={onTab} />
       </View>
     </On>
@@ -60,7 +67,7 @@ function Tabs({ onTab }: { onTab: (tab: Tab) => void }) {
         padding: 5,
         borderRadius: NAV / 2,
         flexDirection: 'row',
-        backgroundColor: tone.ground,
+        backgroundColor: tone.overlay,
         boxShadow: SHADOW,
       }}
     >
@@ -139,16 +146,18 @@ function Player({ width }: { width: number }) {
           give,
         ]}
       >
+        {now.artSmall ? <Light url={now.artSmall} /> : null}
         <Animated.View
           style={[{ position: 'absolute', width, height: PLAYER, backgroundColor: tone.surface }, played]}
         />
+        <Rim radius={PLAYER / 2} />
         <Press
           onPress={openStage}
           depth={0.985}
           accessibilityLabel={`${now.title}, ${now.byline}. Open the player`}
           style={{ flex: 1, flexDirection: 'row', alignItems: 'center', paddingLeft: 9, paddingRight: 9, gap: 12 }}
         >
-          <Art url={now.artSmall} seed={now.uri} size={46} radius={23} />
+          <Art url={now.artSmall} seed={now.title} size={46} radius={23} />
           <View style={{ flex: 1 }}>
             <Line kind="name" style={{ fontSize: 15.5, lineHeight: 20 }} maxFontSizeMultiplier={1.2}>
               {now.title}

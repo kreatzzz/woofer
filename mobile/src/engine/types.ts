@@ -257,7 +257,7 @@ export type News =
   | { event: 'remoteVolume'; deviceId: string; volume: number }
   | { event: 'receivers'; receivers: Receiver[] }
   | { event: 'receiverActivated'; name: string; error: string | null }
-  | { event: 'accent'; url: string; color: Rgb }
+  | { event: 'accent'; url: string; color: Rgb; bright: number }
   | { event: 'error'; message: string }
   | { event: 'lyrics'; uri: string; lyrics: Lyrics | null; error: string | null }
   | {
@@ -269,7 +269,6 @@ export type News =
     }
   | { event: 'artistOverview'; id: string; overview: ArtistOverview | null; error: string | null }
   | { event: 'userName'; id: string; name: string | null }
-  | { event: 'meter'; levels: number[] }
   | { event: 'cacheCleared'; bytes: number };
 
 export type Order =
@@ -290,7 +289,7 @@ export type Order =
     }
   | { do: 'seek'; ms: number }
   | { do: 'volume'; volume: number }
-  | { do: 'shuffle' | 'meter'; on: boolean }
+  | { do: 'shuffle'; on: boolean }
   | { do: 'repeat'; mode: Repeat }
   | { do: 'load'; spec: LoadSpec }
   | { do: 'activateReceiver'; receiver: Receiver }

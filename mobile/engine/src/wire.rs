@@ -109,9 +109,6 @@ pub enum Order {
     ArtistOverview {
         id: String,
     },
-    Meter {
-        on: bool,
-    },
     Configure {
         config: Config,
     },
@@ -168,9 +165,7 @@ impl Order {
             Self::Accent { url } => Some(Command::Accent { url }),
             Self::UserNames { ids } => Some(Command::UserNames(ids)),
             Self::ArtistOverview { id } => Some(Command::ArtistOverview(id)),
-            Self::Ask { .. } | Self::Meter { .. } | Self::Configure { .. } | Self::ClearCache => {
-                None
-            }
+            Self::Ask { .. } | Self::Configure { .. } | Self::ClearCache => None,
         }
     }
 }
@@ -249,7 +244,9 @@ pub fn news(event: Event) -> Option<Value> {
         Event::ReceiverActivated { name, result } => {
             json!({"event": "receiverActivated", "name": name, "error": result.err()})
         }
-        Event::Accent { url, color } => json!({"event": "accent", "url": url, "color": color}),
+        Event::Accent { url, color, soft } => {
+            json!({"event": "accent", "url": url, "color": color, "bright": soft.brightest})
+        }
         Event::Error(message) => json!({"event": "error", "message": message}),
         Event::Lyrics { uri, result, .. } => {
             let (lyrics, error) = split(result);

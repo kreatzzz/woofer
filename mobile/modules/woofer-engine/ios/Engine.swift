@@ -40,8 +40,7 @@ final class Engine {
 
   private func hear(_ news: String) {
     hears?(news)
-    // the meter speaks 25 times a second and answers can be long; only a
-    // short line can be the player's.
+    // answers can be long; only a short line can be the player's.
     guard news.utf8.count < 4_000, news.contains("\"event\":\"local\""),
       let song = try? JSONDecoder().decode(Song.self, from: Data(news.utf8))
     else { return }

@@ -191,7 +191,7 @@ fn records(app: &mut App, ui: &mut egui::Ui, id: &str, page: &ArtistPage) {
                         pick_image(&album.images, 300),
                         &album.name,
                         subtitle.trim_start_matches(" · "),
-                        false,
+                        widgets::Kind::Record,
                         Some(&album.uri),
                     )
                     .menu(app, &album.uri, &album.name);
@@ -239,7 +239,7 @@ fn records(app: &mut App, ui: &mut egui::Ui, id: &str, page: &ArtistPage) {
                     pick_image(&artist.images, 300),
                     &artist.name,
                     "Artist",
-                    true,
+                    widgets::Kind::Person,
                     Some(&artist.uri),
                 )
                 .menu(app, &artist.uri, &artist.name);

@@ -349,6 +349,55 @@ pub fn accent_color(bytes: &[u8]) -> Option<[u8; 3]> {
     (weight > 0.0).then(|| [r, g, b].map(|sum| (sum / weight) as u8))
 }
 
+/// A cover far out of focus. It is a few pixels wide, since a blur has
+/// nothing finer. Both are `Soft::SIDE` squared, three bytes each.
+#[derive(Clone, Debug)]
+pub struct Soft {
+    /// as it is, for the part of a cover that loses focus.
+    pub blurred: Vec<u8>,
+    /// the light it casts: dim enough everywhere for white words, and even
+    /// enough that its shadows still have a colour.
+    pub light: Vec<u8>,
+    /// the luminance of its brightest part, for whoever dims it themselves.
+    pub brightest: f32,
+}
+
+impl Soft {
+    pub const SIDE: u32 = 32;
+    /// the brightest a ground can be under quiet ink at 4.5:1.
+    const BRIGHTEST: f32 = 0.075;
+
+    pub fn of(bytes: &[u8]) -> Option<Self> {
+        let cover = image::load_from_memory(bytes).ok()?;
+        let small = cover.thumbnail_exact(Self::SIDE, Self::SIDE).to_rgb8();
+        let blurred = image::imageops::blur(&small, 2.2);
+        let luminance = |rgb: [f32; 3]| {
+            let [r, g, b] = rgb.map(|v| (v / 255.0).powf(2.2));
+            0.2126 * r + 0.7152 * g + 0.0722 * b
+        };
+        let brightest = blurred
+            .pixels()
+            .map(|pixel| luminance(pixel.0.map(f32::from)))
+            .fold(0.002, f32::max);
+        let mut light = blurred.clone();
+        for pixel in light.pixels_mut() {
+            // blurring greys a picture, so give it some colour back.
+            let [r, g, b] = pixel.0.map(f32::from);
+            let grey = 0.3 * r + 0.59 * g + 0.11 * b;
+            let rgb = [r, g, b].map(|v| (grey + (v - grey) * 1.3).clamp(0.0, 255.0));
+            let own = luminance(rgb).max(0.0002);
+            let meant = Self::BRIGHTEST * (own / brightest).min(1.0).powf(0.4);
+            let gain = (meant / own).powf(1.0 / 2.2).min(5.0);
+            pixel.0 = rgb.map(|v| (v * gain).min(255.0) as u8);
+        }
+        Some(Self {
+            blurred: blurred.into_raw(),
+            light: light.into_raw(),
+            brightest,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -407,6 +456,27 @@ mod tests {
         assert_eq!(loader.cached_file(url), Some(path));
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// white words read on the light of any cover, a white one included.
+    #[test]
+    fn the_light_of_a_cover_stays_under_white_words() {
+        let covers: [fn(u32, u32) -> [u8; 3]; 3] = [
+            |_, _| [255, 255, 255],
+            |x, _| if x < 20 { [250, 240, 90] } else { [4, 6, 20] },
+            |x, y| [(x * 6) as u8, (y * 6) as u8, 200],
+        ];
+        for cover in covers {
+            let image = image::RgbImage::from_fn(40, 40, |x, y| image::Rgb(cover(x, y)));
+            let mut bytes = std::io::Cursor::new(Vec::new());
+            image.write_to(&mut bytes, image::ImageFormat::Png).unwrap();
+            let soft = Soft::of(bytes.get_ref()).unwrap();
+            for pixel in soft.light.chunks(3) {
+                let [r, g, b] = [0, 1, 2].map(|i| (f32::from(pixel[i]) / 255.0).powf(2.2));
+                let ground = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+                assert!(1.05 / (ground + 0.05) >= 7.0, "{pixel:?}");
+            }
+        }
     }
 
     #[test]

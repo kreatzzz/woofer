@@ -1,11 +1,13 @@
 import { memo, type ReactNode } from 'react';
-import { ScrollView, useWindowDimensions, View } from 'react-native';
+import { ScrollView, type StyleProp, StyleSheet, useWindowDimensions, View, type ViewStyle } from 'react-native';
 import { useHolds } from '@/playback/store';
-import { Art, Melt, MeltedArt } from './art';
+import { type Rgb, toned } from '@/theme/color';
+import { Art, Light } from './art';
+import { Mark } from './mark';
 import { Press } from './press';
 import { GUTTER, Sounding } from './row';
 import { Line, Text } from './text';
-import { On, useThingPalette, useTone } from './tone';
+import { On, useDark, useThingPalette, useTone } from './tone';
 
 export type SleeveProps = {
   url: string | null;
@@ -17,17 +19,11 @@ export type SleeveProps = {
   width?: number;
 };
 
-/** artwork over its own colour, with the name standing in it. */
-export const Sleeve = memo(function Sleeve({
-  url,
-  seed,
-  title,
-  sub,
-  onPress,
-  onLongPress,
-  width = 158,
-}: SleeveProps) {
-  const palette = useThingPalette(url, seed, 'raised');
+const MAT = 8;
+
+/** a playlist: its cover standing in its own light. */
+export const Sleeve = memo(function Sleeve({ url, title, sub, onPress, onLongPress, seed, width = 158 }: SleeveProps) {
+  const palette = useThingPalette(url, title, 'raised', true);
   const holds = useHolds(seed);
   return (
     <On palette={palette}>
@@ -35,26 +31,117 @@ export const Sleeve = memo(function Sleeve({
         onPress={onPress}
         onLongPress={onLongPress}
         accessibilityLabel={`${title}, ${sub}`}
+        style={{ width, borderRadius: 24, overflow: 'hidden', padding: MAT, backgroundColor: palette.ground }}
+      >
+        {url ? <Light url={url} /> : null}
+        <Rim radius={24} />
+        <Art url={url} seed={title} size={width - MAT * 2} radius={24 - MAT} />
+        <Named title={title} sub={sub} holds={holds} style={{ paddingHorizontal: 6, paddingTop: 9, paddingBottom: 4 }} />
+      </Press>
+    </On>
+  );
+});
+
+/** an album or a podcast: the cover alone, its name beneath. */
+export const Record = memo(function Record({ url, title, sub, onPress, onLongPress, seed, width = 142 }: SleeveProps) {
+  const holds = useHolds(seed);
+  return (
+    <Press onPress={onPress} onLongPress={onLongPress} accessibilityLabel={`${title}, ${sub}`} style={{ width }}>
+      <View>
+        <Art url={url} seed={title} size={width} radius={18} />
+        <Rim radius={18} />
+      </View>
+      <Named title={title} sub={sub} holds={holds} style={{ paddingHorizontal: 2, paddingTop: 9 }} />
+    </Press>
+  );
+});
+
+function Named({
+  title,
+  sub,
+  holds,
+  style,
+}: {
+  title: string;
+  sub: string;
+  holds: boolean | null;
+  style: StyleProp<ViewStyle>;
+}) {
+  const tone = useTone();
+  return (
+    <View style={[{ gap: 1 }, style]}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+        <Line kind="name" style={{ flexShrink: 1, fontSize: 15 }}>
+          {title}
+        </Line>
+        {holds === null ? null : <Sounding playing={holds} color={tone.accent} />}
+      </View>
+      <Line kind="small" ink="secondary">
+        {sub}
+      </Line>
+    </View>
+  );
+}
+
+/** a hair of light along an edge, which keeps a dark cover off a dark page. */
+export const Rim = ({ radius }: { radius: number }) => (
+  <View
+    pointerEvents="none"
+    style={[
+      StyleSheet.absoluteFill,
+      { borderRadius: radius, borderWidth: StyleSheet.hairlineWidth * 2, borderColor: 'rgba(255, 255, 255, 0.12)' },
+    ]}
+  />
+);
+
+/** a place to go back to: a pill in its own colour, with a round picture or
+ *  its mark. */
+export const Place = memo(function Place({
+  url,
+  seed,
+  title,
+  sub,
+  field,
+  onPress,
+  onLongPress,
+}: Omit<SleeveProps, 'width'> & { field?: Rgb }) {
+  const own = useThingPalette(url, title, 'raised');
+  const dark = useDark();
+  const palette = field ? toned(field, 'raised', dark) : own;
+  const holds = useHolds(seed);
+  return (
+    <On palette={palette}>
+      <Press
+        onPress={onPress}
+        onLongPress={onLongPress}
+        depth={0.985}
+        accessibilityLabel={`${title}, ${sub}`}
         style={{
-          width,
-          height: width * 1.3,
-          borderRadius: 22,
-          overflow: 'hidden',
+          minHeight: 68,
+          marginHorizontal: GUTTER,
+          borderRadius: 34,
+          paddingLeft: 9,
+          paddingRight: 24,
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 14,
           backgroundColor: palette.ground,
         }}
       >
-        <MeltedArt url={url} seed={seed} width={width} height={width * 1.04} from={0.55} />
-        <View style={{ position: 'absolute', left: 14, right: 14, bottom: 13, gap: 1 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <Line kind="name" style={{ flexShrink: 1 }}>
-              {title}
-            </Line>
-            {holds === null ? null : <Sounding playing={holds} color={palette.accent} />}
+        {url ? (
+          <Art url={url} seed={title} size={50} round />
+        ) : (
+          <View style={{ width: 50, alignItems: 'center' }}>
+            <Mark seed={title} size={32} inks={palette.mark} />
           </View>
+        )}
+        <View style={{ flex: 1, paddingVertical: 8 }}>
+          <Line kind="name">{title}</Line>
           <Line kind="small" ink="secondary">
             {sub}
           </Line>
         </View>
+        {holds === null ? null : <Sounding playing={holds} color={palette.accent} />}
       </Press>
     </On>
   );
@@ -120,12 +207,13 @@ export function EmptySleeves({ count = 3, width = 158 }: { count?: number; width
   return Array.from({ length: count }, (_, i) => (
     <View
       key={i}
-      style={{ width, height: width * 1.3, borderRadius: 22, backgroundColor: tone.surface, opacity: 1 - i * 0.25 }}
+      style={{ width, height: width * 1.27, borderRadius: 24, backgroundColor: tone.surface, opacity: 1 - i * 0.25 }}
     />
   ));
 }
 
-/** a sleeve on its side, as wide as the page. */
+/** the last thing played, or the best match: its name set large in the
+ *  record's own light, with the cover standing at the right. */
 export function Feature({
   url,
   seed,
@@ -136,10 +224,12 @@ export function Feature({
   onLongPress,
   control,
 }: Omit<SleeveProps, 'width'> & { eyebrow: string; control: ReactNode }) {
-  const palette = useThingPalette(url, seed, 'raised');
+  const palette = useThingPalette(url, title, 'raised', true);
   const window = useWindowDimensions();
   const width = Math.min(window.width, 720) - GUTTER * 2;
-  const height = Math.max(196, Math.min(236, width * 0.58));
+  // a small phone gives the name the room it needs to stay in one piece.
+  const small = width < 300;
+  const cover = Math.min(178, width * (small ? 0.4 : 0.47));
   return (
     <On palette={palette}>
       <Press
@@ -149,52 +239,36 @@ export function Feature({
         accessibilityLabel={`${eyebrow}: ${title}, ${sub}`}
         style={{
           width,
-          minHeight: height,
           marginHorizontal: GUTTER,
-          borderRadius: 26,
+          borderRadius: 30,
           overflow: 'hidden',
+          padding: 12,
+          flexDirection: 'row',
+          gap: 14,
           backgroundColor: palette.ground,
         }}
       >
-        <View style={{ position: 'absolute', right: 0, top: 0, bottom: 0 }}>
-          <Turned url={url} seed={seed} size={height} />
-        </View>
-        <View style={{ padding: 20, paddingRight: height * 0.55, minHeight: height, justifyContent: 'space-between' }}>
-          {/* larger text wraps here rather than reach the picture. */}
-          <Text kind="meta" ink="secondary" style={{ marginRight: height * 0.15 }}>
-            {eyebrow}
-          </Text>
-          <View style={{ gap: 14 }}>
-            <View style={{ gap: 3 }}>
-              <Text kind="title" numberOfLines={2}>
-                {title}
-              </Text>
-              <Line kind="meta" ink="secondary">
-                {sub}
-              </Line>
-            </View>
-            {control}
+        {url ? <Light url={url} /> : null}
+        <Rim radius={30} />
+        <View style={{ flex: 1, minHeight: cover, paddingLeft: 8, paddingVertical: 6, justifyContent: 'space-between', gap: 12 }}>
+          <View style={{ gap: 3 }}>
+            <Text kind="small" ink="secondary">
+              {eyebrow}
+            </Text>
+            <Text kind="title" numberOfLines={3} style={small ? { fontSize: 21, lineHeight: 25 } : { fontSize: 25, lineHeight: 29 }}>
+              {title}
+            </Text>
+            <Line kind="meta" ink="secondary">
+              {sub}
+            </Line>
           </View>
+          {control}
+        </View>
+        <View style={{ alignSelf: 'center' }}>
+          <Art url={url} seed={title} size={cover} radius={18} />
+          <Rim radius={18} />
         </View>
       </Press>
     </On>
-  );
-}
-
-/** a cover that melts towards the words on its left. */
-function Turned({ url, seed, size }: { url: string | null; seed: string; size: number }) {
-  const tone = useTone();
-  return (
-    <View style={{ width: size, height: '100%', overflow: 'hidden' }} pointerEvents="none">
-      <View style={{ transform: [{ scale: 1.05 }] }}>
-        <Art url={url} seed={seed} size={size} radius={0} />
-      </View>
-      <Melt
-        color={tone.ground}
-        sideways
-        up
-        style={{ position: 'absolute', top: 0, bottom: 0, left: -1, width: '85%' }}
-      />
-    </View>
   );
 }

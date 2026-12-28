@@ -13,12 +13,14 @@ import {
 } from '@/library/queries';
 import { go, goTo, openMenu } from '@/nav';
 import { play, toggle, useHolds, usePlayer } from '@/playback/store';
+import { SIGNATURE } from '@/theme/color';
 import { Art } from '@/ui/art';
 import { Button, PlayPill } from '@/ui/button';
+import { LIKED } from '@/ui/mark';
 import { Ground, Notice, useDockSpace } from '@/ui/page';
 import { Press } from '@/ui/press';
 import { GUTTER, SongRow } from '@/ui/row';
-import { EmptySleeves, Feature, Person, SectionTitle, Shelf, Sleeve } from '@/ui/sleeve';
+import { EmptySleeves, Feature, Person, Place, Record, SectionTitle, Shelf, Sleeve } from '@/ui/sleeve';
 import { Text } from '@/ui/text';
 import { usePlayingPalette } from '@/ui/tone';
 
@@ -112,17 +114,48 @@ export default function Home() {
         {recent.isPending || rest.length ? (
           <Shelf title="Played lately">
             {recent.isPending ? <EmptySleeves /> : null}
-            {rest.slice(0, 12).map((thing) => (
-              <Sleeve
-                key={thing.uri}
-                url={thing.art}
-                seed={thing.uri}
-                title={thing.title}
-                sub={thing.sub}
-                onPress={() => goTo(thing.uri)}
+            {rest.slice(0, 12).map((thing) => {
+              const Card = kindOf(thing.uri) === 'playlist' ? Sleeve : Record;
+              return (
+                <Card
+                  key={thing.uri}
+                  url={thing.art}
+                  seed={thing.uri}
+                  title={thing.title}
+                  sub={thing.sub}
+                  onPress={() => goTo(thing.uri)}
+                  width={158}
+                />
+              );
+            })}
+          </Shelf>
+        ) : null}
+
+        {playlists.rows.length ? (
+          <View style={{ marginTop: 30, gap: 8 }}>
+            <View style={{ marginBottom: 5 }}>
+              <SectionTitle title="Jump back in" />
+            </View>
+            <Place
+              url={null}
+              seed="liked"
+              title={LIKED}
+              sub="Everything you saved"
+              field={SIGNATURE}
+              onPress={() => go('liked')}
+            />
+            {playlists.rows.slice(0, 4).map((list) => (
+              <Place
+                key={list.id}
+                url={pick(list.images, 120)}
+                seed={list.uri}
+                title={list.name}
+                sub={ownerOf(list)}
+                onPress={() => goTo(list.uri)}
+                onLongPress={() => openMenu({ kind: 'playlist', item: list })}
               />
             ))}
-          </Shelf>
+          </View>
         ) : null}
 
         {mixes.data?.length ? (
@@ -177,26 +210,10 @@ export default function Home() {
           </Shelf>
         ) : null}
 
-        {playlists.rows.length ? (
-          <Shelf title="Your playlists">
-            {playlists.rows.slice(0, 12).map((list) => (
-              <Sleeve
-                key={list.id}
-                url={pick(list.images, 300)}
-                seed={list.uri}
-                title={list.name}
-                sub={ownerOf(list)}
-                onPress={() => goTo(list.uri)}
-                onLongPress={() => openMenu({ kind: 'playlist', item: list })}
-              />
-            ))}
-          </Shelf>
-        ) : null}
-
         {shows.rows.length ? (
           <Shelf title="Podcasts">
             {shows.rows.slice(0, 12).map((show) => (
-              <Sleeve
+              <Record
                 key={show.id}
                 url={pick(show.images, 300)}
                 seed={show.uri}
@@ -219,7 +236,7 @@ function LastPlayed({ thing }: { thing: Recent }) {
     <Feature
       url={thing.art}
       seed={thing.uri}
-      eyebrow={holds ? 'Playing now' : 'Pick up where you left off'}
+      eyebrow={holds ? 'Playing now' : 'Last played'}
       title={thing.title}
       sub={thing.sub}
       onPress={() => goTo(thing.uri)}

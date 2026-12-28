@@ -435,3 +435,17 @@ A pass over the signed-in app on Windows, adding no new surfaces.
 - Test builds of the Android app are signed with Expo's public debug key. A
   release needs a private one, kept off GitHub like any other.
 - Plugins, the equalizer, skins and themes stay on the desktop for now.
+
+## 2026-12-28 · A new logo, and cards told apart by shape
+
+- The logo is a dog with a speaker for a muzzle. The old one said nothing
+  about the name. The website keeps the old one until Krish approves this.
+- Cards no longer fade from artwork into a colour, which made everything look
+  alike. Records, playlists, people, shortcuts and the feature each have
+  their own shape, and large artwork goes out of focus instead.
+- Marks replace the wave prints for things without a picture. The waves stay
+  on the sign-in poster and the desktop's seek line.
+- The phone has no sound bars and no wave in its player.
+- Cards changed colour under the pointer on the desktop because the play
+  button was drawn in a child ui, which renumbered every card after it, and
+  each then eased from its neighbour's colour. A test holds the ids still.

@@ -116,11 +116,11 @@ impl Palette {
         };
         let (l, c) = match (self.dark, depth) {
             (true, Depth::Quiet) => (0.185, 0.018),
-            (true, Depth::Room) => (0.305, 0.095),
-            (true, Depth::Raised) => (0.385, 0.105),
+            (true, Depth::Room) => (0.255, 0.044),
+            (true, Depth::Raised) => (0.32, 0.05),
             (false, Depth::Quiet) => (0.985, 0.006),
-            (false, Depth::Room) => (0.915, 0.055),
-            (false, Depth::Raised) => (0.945, 0.045),
+            (false, Depth::Room) => (0.95, 0.026),
+            (false, Depth::Raised) => (0.93, 0.036),
         };
         // the quiet pages keep nearly neutral ink; rooms tint theirs.
         let ink = if matches!(depth, Depth::Quiet) {
@@ -167,10 +167,18 @@ impl Palette {
         }
     }
 
-    /// The ink a print is drawn in: one step off its ground.
-    pub fn print_ink(&self) -> Color32 {
-        self.accent
-            .gamma_multiply(if self.dark { 0.20 } else { 0.26 })
+    /// The three inks of a mark that stands on its own.
+    pub fn mark(&self) -> [Color32; 3] {
+        [
+            self.accent,
+            self.accent.lerp_to_gamma(self.window, 0.38),
+            self.accent.lerp_to_gamma(self.text, 0.5),
+        ]
+    }
+
+    /// The same three, sunk most of the way into the page.
+    pub fn faint_mark(&self) -> [Color32; 3] {
+        [0.72, 0.80, 0.86].map(|sunk| self.accent.lerp_to_gamma(self.window, sunk))
     }
 }
 
@@ -270,95 +278,108 @@ fn hash(seed: &str) -> u32 {
     })
 }
 
-/// A family of fine sine lines, the sign-in poster's own drawing. The seed
-/// sets its frequencies, so everything without artwork has a print that is
-/// its alone. `fade` answers how strongly a line shows at a point, both
-/// given as shares of `rect`. Lines end at the panel's edge, `corner` being
-/// how round it is there.
-pub fn paint_print(
+/// Everything without a picture gets a mark: four simple shapes in a square,
+/// chosen by its name, so it keeps the same one everywhere and few are alike.
+/// Liked Songs has a heart.
+pub fn paint_mark(painter: &egui::Painter, rect: egui::Rect, seed: &str, inks: [Color32; 3]) {
+    #[derive(Clone, Copy)]
+    enum Piece {
+        Disc,
+        /// a quarter of a disc, round towards the mark's outside.
+        Out,
+        /// a quarter of a disc, round towards its middle.
+        In,
+        Dot,
+        Tile,
+    }
+    use Piece::*;
+    let bits = hash(seed);
+    if seed == crate::ui::widgets::LIKED_SONGS {
+        return paint_heart(painter, rect, inks[0]);
+    }
+    let half = rect.width() / 2.0;
+    for corner in 0..4_usize {
+        // clockwise from the top left.
+        let (right, low) = (corner == 1 || corner == 2, corner >= 2);
+        let at = rect.min + Vec2::new(half * f32::from(right), half * f32::from(low));
+        let cell = egui::Rect::from_min_size(at, Vec2::splat(half));
+        let pick = (bits >> (corner * 5)) as usize;
+        let piece = [Out, In, Disc, Out, In, Tile, Out, Dot][pick & 7];
+        let ink = inks[[0, 1, 0, 2][(corner + (bits >> 21) as usize) & 3]];
+        let outer = egui::pos2(
+            if right { cell.right() } else { cell.left() },
+            if low { cell.bottom() } else { cell.top() },
+        );
+        let inner = rect.center();
+        let quarter = |from: egui::Pos2, to: egui::Pos2| {
+            let mut points = vec![from];
+            points.extend((0..=16).map(|step| {
+                let turn = step as f32 / 16.0 * std::f32::consts::FRAC_PI_2;
+                let reach = to - from;
+                from + Vec2::new(reach.x * turn.cos(), reach.y * turn.sin())
+            }));
+            egui::Shape::convex_polygon(points, ink, Stroke::NONE)
+        };
+        painter.add(match piece {
+            Disc => egui::Shape::circle_filled(cell.center(), half / 2.0, ink),
+            Dot => egui::Shape::circle_filled(cell.center(), half * 0.23, ink),
+            Tile => egui::Shape::rect_filled(cell, half * 0.28, ink),
+            Out => quarter(inner, outer),
+            In => quarter(outer, inner),
+        });
+    }
+}
+
+/// Two discs on a square standing on its corner.
+fn paint_heart(painter: &egui::Painter, rect: egui::Rect, ink: Color32) {
+    let side = rect.width() * 0.6;
+    let reach = side * std::f32::consts::FRAC_1_SQRT_2;
+    let center = rect.center() + Vec2::new(0.0, rect.height() * 0.05);
+    let corners = [(0.0, -1.0), (1.0, 0.0), (0.0, 1.0), (-1.0, 0.0)]
+        .map(|(x, y)| center + Vec2::new(x, y) * reach);
+    painter.add(egui::Shape::convex_polygon(
+        corners.to_vec(),
+        ink,
+        Stroke::NONE,
+    ));
+    for x in [-0.5, 0.5] {
+        painter.circle_filled(center + Vec2::new(x, -0.5) * reach, side / 2.0, ink);
+    }
+}
+
+/// A mark strewn over a page of its own: large ones run off the edges,
+/// smaller ones stand further in. `corner` keeps them clear of a round one.
+pub fn paint_strewn(
     painter: &egui::Painter,
     rect: egui::Rect,
     corner: f32,
     seed: &str,
-    ink: Color32,
-    spacing: f32,
-    fade: impl Fn(f32, f32) -> f32 + Clone + Send + Sync + 'static,
+    inks: [Color32; 3],
 ) {
     let painter = painter.with_clip_rect(rect.intersect(painter.clip_rect()));
-    let bits = hash(seed);
-    let pick = |shift: u32, from: f32, to: f32| {
-        egui::lerp(from..=to, ((bits >> shift) & 0xff) as f32 / 255.0)
-    };
-    let (long, sweep) = (pick(0, 3.6, 6.8), pick(8, 2.4, 4.2));
-    let (short, turn) = (pick(16, 1.8, 4.4), pick(24, 2.6, 4.6));
-    let rows = (rect.height() * 1.7 / spacing).ceil() as usize;
-    let steps = (rect.width() / 9.0).clamp(24.0, 72.0) as usize;
-    for row in 0..rows {
-        let t = row as f32 / rows as f32;
-        let points: Vec<egui::Pos2> = (0..=steps)
-            .map(|step| {
-                let x = step as f32 / steps as f32;
-                let wave =
-                    (x * long + t * sweep).sin() * 0.20 + (x * short - t * turn).cos() * 0.12;
-                rect.min + Vec2::new(x * rect.width(), (t * 1.7 - 0.35 + wave) * rect.height())
-            })
-            .collect();
-        for points in within_corners(&points, rect, corner) {
-            let fade = fade.clone();
-            painter.add(egui::epaint::PathShape {
-                points,
-                closed: false,
-                fill: Color32::TRANSPARENT,
-                stroke: egui::epaint::PathStroke::new_uv((spacing * 0.2).max(1.1), move |_, at| {
-                    let share = (at - rect.min) / rect.size();
-                    ink.gamma_multiply(fade(share.x, share.y).clamp(0.0, 1.0))
-                }),
-            });
-        }
-    }
-}
-
-/// The parts of a line that lie inside a rounded rectangle. A clip rect has
-/// square corners, so it would let the line past a round one.
-fn within_corners(line: &[egui::Pos2], rect: egui::Rect, corner: f32) -> Vec<Vec<egui::Pos2>> {
-    let corner = corner.min(rect.width().min(rect.height()) / 2.0);
-    let core = rect.shrink(corner);
-    let inside = |at: egui::Pos2| {
-        rect.contains(at) && (corner <= 0.0 || at.distance(core.clamp(at)) <= corner)
-    };
-    // where the line crosses the edge, to a fraction of a pixel.
-    let crossing = |mut within: egui::Pos2, mut beyond: egui::Pos2| {
-        for _ in 0..8 {
-            let middle = within.lerp(beyond, 0.5);
-            if inside(middle) {
-                within = middle;
-            } else {
-                beyond = middle;
-            }
-        }
-        within
-    };
-    let mut parts = Vec::new();
-    let mut part = Vec::new();
-    for (index, &at) in line.iter().enumerate() {
-        let before = index.checked_sub(1).map(|before| line[before]);
-        if inside(at) {
-            if part.is_empty()
-                && let Some(before) = before
-            {
-                part.push(crossing(at, before));
-            }
-            part.push(at);
-        } else if let Some(before) = before
-            && !part.is_empty()
+    let unit = rect.width().min(rect.height()).clamp(80.0, 520.0);
+    for (x, y, size) in [
+        (0.04, 0.10, 0.27),
+        (0.52, 0.03, 0.15),
+        (0.93, 0.15, 0.30),
+        (0.24, 0.40, 0.15),
+        (0.72, 0.42, 0.20),
+        (0.03, 0.72, 0.20),
+        (0.46, 0.78, 0.25),
+        (0.95, 0.80, 0.21),
+    ] {
+        let at = rect.min + Vec2::new(x, y) * rect.size();
+        let mark = egui::Rect::from_center_size(at, Vec2::splat(size * unit));
+        let near = |x: f32, y: f32| mark.distance_to_pos(egui::pos2(x, y)) < corner;
+        if corner > 0.0
+            && [rect.left(), rect.right()]
+                .iter()
+                .any(|x| near(*x, rect.top()) || near(*x, rect.bottom()))
         {
-            part.push(crossing(before, at));
-            parts.push(std::mem::take(&mut part));
+            continue;
         }
+        paint_mark(&painter, mark, seed, inks);
     }
-    parts.push(part);
-    parts.retain(|part| part.len() > 1);
-    parts
 }
 
 /// Sheets and cards; what sits inside one is rounder by less, so corners
@@ -680,6 +701,7 @@ pub enum Icon {
     Volume2,
     VolumeX,
     Watch,
+    Woofer,
     X,
 }
 
@@ -752,6 +774,7 @@ const ICONS: &[(Icon, &str, &[u8])] = icons! {
     Volume2 => "volume-2",
     VolumeX => "volume-x",
     Watch => "watch",
+    Woofer => "woofer",
     X => "x",
 };
 
@@ -849,16 +872,10 @@ pub fn play_glyph_offset(icon: Icon, icon_size: f32) -> Vec2 {
     }
 }
 
-/// five slanted strokes give the wordmark its waveform.
+/// The dog with a speaker for a muzzle, in one ink.
 pub fn logo(ui: &egui::Ui, center: egui::Pos2, size: f32, color: Color32) {
-    for (index, length) in [0.28, 0.64, 0.9, 0.54, 0.32].into_iter().enumerate() {
-        let middle = center + Vec2::new((index as f32 - 2.0) * 0.195 * size, 0.0);
-        let half = Vec2::new(-0.095, 0.5) * length * size;
-        ui.painter().line_segment(
-            [middle - half, middle + half],
-            Stroke::new(size * 0.13, color),
-        );
-    }
+    let rect = egui::Rect::from_center_size(center, Vec2::splat(size));
+    paint_icon(ui, Icon::Woofer, rect, size, color);
 }
 
 /// A round, filled control such as a card's play button. It swells a
@@ -1538,28 +1555,5 @@ mod tests {
                 }
             }
         }
-    }
-
-    /// a print's lines stop at the panel's round corners, not past them.
-    #[test]
-    fn a_line_is_cut_at_the_round_corners() {
-        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(100.0, 60.0));
-        let along = |y: f32| {
-            [
-                egui::pos2(-10.0, y),
-                egui::pos2(50.0, y),
-                egui::pos2(110.0, y),
-            ]
-        };
-        let ends = |y: f32| {
-            let parts = within_corners(&along(y), rect, 20.0);
-            assert_eq!(parts.len(), 1);
-            (parts[0][0].x, parts[0].last().unwrap().x)
-        };
-        let (left, right) = ends(30.0);
-        assert!(left.abs() < 0.5 && (right - 100.0).abs() < 0.5);
-        let (left, right) = ends(2.0);
-        assert!(left > 10.0 && right < 90.0, "{left} {right}");
-        assert!(within_corners(&along(80.0), rect, 20.0).is_empty());
     }
 }

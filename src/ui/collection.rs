@@ -170,7 +170,7 @@ fn stacked(
                 band.min,
                 vec2(if narrow { band.width() } else { height * 1.15 }, height),
             );
-            artwork(ui, &palette, &hero, art, band, 0.42, !narrow);
+            artwork(app, ui, &hero, art, band, 0.36, !narrow);
             let left = if narrow {
                 band.left() + side
             } else {
@@ -204,39 +204,36 @@ fn melt_from_sheet(ui: &egui::Ui, art: Rect, ground: Color32) {
     }
 }
 
-/// The artwork off the page's own corner, dissolving into its colour below
-/// and, where something stands beside it, to the right. Without artwork the
-/// room gets its own print over the whole of `field`.
+/// The artwork off the page's own corner. It goes out of focus towards its
+/// foot, where the title stands, and only then gives way to the page.
+/// Without artwork the room has its mark strewn over the whole of `field`.
 fn artwork(
+    app: &mut App,
     ui: &egui::Ui,
-    palette: &theme::Palette,
     hero: &Hero<'_>,
     art: Rect,
     field: Rect,
-    melt_from: f32,
+    sharp: f32,
     beside: bool,
 ) {
     let painter = ui.painter();
+    let palette = app.palette;
     if !widgets::paint_art(ui, hero.image, art, egui::CornerRadius::ZERO, 1.0) {
-        theme::paint_print(
-            painter,
-            field,
-            0.0,
-            hero.title,
-            palette.print_ink(),
-            13.0,
-            |x, y| (1.35 - y * 1.2) * (1.0 - x * x),
-        );
+        theme::paint_strewn(painter, field, 0.0, hero.title, palette.faint_mark());
         return;
     }
+    if beside {
+        widgets::paint_unfocus(ui, app, hero.image, art, 1.0, 0.5, Melt::Right);
+    }
+    widgets::paint_unfocus(ui, app, hero.image, art, 1.0, sharp, Melt::Down);
     melt_from_sheet(ui, art, palette.window);
     let mut foot = art;
-    foot.min.y += art.height() * melt_from;
+    foot.min.y += art.height() * egui::lerp(sharp..=1.0, 0.4);
     foot.max.y += 0.5;
     widgets::paint_melt(painter, foot, palette.window, Melt::Down);
     if beside {
         let mut edge = art;
-        edge.min.x += art.width() * 0.5;
+        edge.min.x += art.width() * 0.7;
         edge.max.x += 0.5;
         widgets::paint_melt(painter, edge, palette.window, Melt::Right);
     }
@@ -279,7 +276,7 @@ fn beside(
             (title_top + title.size().y * 0.7 - field.top()).min(art_width * 1.2),
         ),
     );
-    artwork(ui, &palette, &hero, art, field, 0.38, true);
+    artwork(app, ui, &hero, art, field, 0.36, true);
     title_block(app, ui, &hero, words, TITLE_SIZE, 2, 2);
     let mut controls = ui.new_child(
         UiBuilder::new()

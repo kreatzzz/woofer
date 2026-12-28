@@ -14,7 +14,7 @@ import { Icon } from '@/ui/icon';
 import { Ground, Notice, Under, useDockSpace, Waiting } from '@/ui/page';
 import { IconButton, Press } from '@/ui/press';
 import { GUTTER, SongRow, ThingRow } from '@/ui/row';
-import { Feature, Person, SectionTitle, Shelf, Sleeve } from '@/ui/sleeve';
+import { Feature, Person, Record, SectionTitle, Shelf, Sleeve } from '@/ui/sleeve';
 import { Text } from '@/ui/text';
 import { usePlayingPalette } from '@/ui/tone';
 
@@ -359,7 +359,7 @@ function Results({
       {albums.length ? (
         <Shelf title="Albums">
           {albums.map((one) => (
-            <Sleeve
+            <Record
               key={one.id}
               url={pick(one.images, 300)}
               seed={one.uri}
@@ -389,7 +389,7 @@ function Results({
       {shows.length ? (
         <Shelf title="Podcasts">
           {shows.map((one) => (
-            <Sleeve
+            <Record
               key={one.id}
               url={pick(one.images, 300)}
               seed={one.uri}

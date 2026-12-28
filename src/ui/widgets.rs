@@ -134,23 +134,180 @@ pub fn paint_shadow(ui: &Ui, palette: &Palette, rect: Rect, radius: f32) {
 /// with a printed border, which would draw a line along the card's edge.
 const ART_BLEED: f32 = 1.05;
 
+/// The part of a picture that covers `rect`, `zoom` times larger than it
+/// rests at.
+fn kept(picture: Vec2, rect: Rect, zoom: f32) -> Rect {
+    let (source, frame) = (picture.x / picture.y, rect.aspect_ratio());
+    let kept = if source > frame {
+        vec2(frame / source, 1.0)
+    } else {
+        vec2(1.0, source / frame)
+    };
+    Rect::from_center_size(pos2(0.5, 0.5), kept / (zoom * ART_BLEED))
+}
+
+/// A cover far out of focus, or the light it casts.
+fn soft(
+    ctx: &egui::Context,
+    app: &mut App,
+    url: Option<&str>,
+    light: bool,
+) -> Option<egui::load::SizedTexture> {
+    let url = url?;
+    let soft = app.soft(url)?;
+    let id = egui::Id::new(("soft", url, light));
+    // each window has textures of its own, so they are kept with it.
+    let texture = ctx
+        .data(|data| data.get_temp::<egui::TextureHandle>(id))
+        .unwrap_or_else(|| {
+            let side = [crate::images::Soft::SIDE as usize; 2];
+            let rgb = if light { &soft.light } else { &soft.blurred };
+            let image = egui::ColorImage::from_rgb(side, rgb);
+            let texture = ctx.load_texture("soft", image, egui::TextureOptions::LINEAR);
+            ctx.data_mut(|data| data.insert_temp(id, texture.clone()));
+            texture
+        });
+    Some(egui::load::SizedTexture::from_handle(&texture))
+}
+
+/// Lights `rect` with a cover: the picture itself, far out of focus and dim
+/// enough for white words. Answers the inks to set on it, which are the dark
+/// theme's in both.
+pub fn paint_light(
+    ui: &Ui,
+    app: &mut App,
+    url: Option<&str>,
+    name: &str,
+    rect: Rect,
+    corner: impl Into<CornerRadius>,
+) -> Palette {
+    let corner = corner.into();
+    let hue = hue_of(app, url, name);
+    let palette = Palette::dark().toned(hue, theme::Depth::Raised);
+    match soft(ui.ctx(), app, url, true) {
+        Some(texture) => egui::Image::new(texture)
+            .uv(kept(texture.size, rect, 1.0))
+            .corner_radius(corner)
+            .paint_at(ui, rect),
+        None => {
+            ui.painter().rect_filled(rect, corner, palette.window);
+        }
+    }
+    palette
+}
+
+/// The same light, drawn over whatever is in `band` until nothing is left of
+/// it at the end `side` names. `lit` is all of what the light falls on, so
+/// the two are in register.
+pub fn dissolve(
+    ui: &Ui,
+    app: &mut App,
+    url: Option<&str>,
+    lit: Rect,
+    band: Rect,
+    side: Melt,
+    strength: f32,
+) {
+    match soft(ui.ctx(), app, url, true) {
+        Some(texture) => {
+            let ink = Color32::WHITE.gamma_multiply(strength);
+            paint_soft(
+                ui,
+                texture,
+                kept(texture.size, lit, 1.0),
+                lit,
+                band,
+                side,
+                ink,
+            );
+        }
+        None => {
+            let ground = app.palette.window.gamma_multiply(strength);
+            paint_melt(ui.painter(), band, ground, side);
+        }
+    }
+}
+
+/// A hair of light along an edge, which keeps a dark cover off a dark page.
+pub fn rim(ui: &Ui, rect: Rect, corner: CornerRadius) {
+    let line = Stroke::new(1.0, Color32::from_white_alpha(26));
+    ui.painter()
+        .rect_stroke(rect, corner, line, egui::StrokeKind::Inside);
+}
+
+/// Takes the artwork in `art` out of focus towards one side, `from` being the
+/// share of it that stays sharp. It is drawn over `paint_art`, in register.
+pub fn paint_unfocus(
+    ui: &Ui,
+    app: &mut App,
+    url: Option<&str>,
+    art: Rect,
+    zoom: f32,
+    from: f32,
+    side: Melt,
+) {
+    let Some(texture) = soft(ui.ctx(), app, url, false) else {
+        return;
+    };
+    let mut band = art;
+    match side {
+        Melt::Right => band.min.x += art.width() * from,
+        Melt::Left => band.max.x -= art.width() * from,
+        Melt::Down => band.min.y += art.height() * from,
+        Melt::Up => band.max.y -= art.height() * from,
+    }
+    let uv = kept(texture.size, art, zoom);
+    paint_soft(ui, texture, uv, art, band, side, Color32::WHITE);
+}
+
+/// `texture`, laid over `field`, coming in across `band`.
+fn paint_soft(
+    ui: &Ui,
+    texture: egui::load::SizedTexture,
+    uv: Rect,
+    field: Rect,
+    band: Rect,
+    side: Melt,
+    ink: Color32,
+) {
+    const STEPS: u32 = 20;
+    let mut mesh = egui::Mesh::with_texture(texture.id);
+    for step in 0..=STEPS {
+        let t = step as f32 / STEPS as f32;
+        // whole well before the end, so what it covers is gone by there.
+        let near = (t * 1.6).min(1.0);
+        let ink = ink.gamma_multiply(near * near * (3.0 - 2.0 * near));
+        let ends = match side {
+            Melt::Right => [(t, 0.0), (t, 1.0)],
+            Melt::Left => [(1.0 - t, 0.0), (1.0 - t, 1.0)],
+            Melt::Down => [(0.0, t), (1.0, t)],
+            Melt::Up => [(0.0, 1.0 - t), (1.0, 1.0 - t)],
+        };
+        for (x, y) in ends {
+            let pos = band.lerp_inside(vec2(x, y));
+            mesh.vertices.push(egui::epaint::Vertex {
+                pos,
+                uv: uv.lerp_inside((pos - field.min) / field.size()),
+                color: ink,
+            });
+        }
+        if step > 0 {
+            let i = step * 2;
+            mesh.add_triangle(i - 2, i - 1, i);
+            mesh.add_triangle(i - 1, i + 1, i);
+        }
+    }
+    ui.painter().add(egui::Shape::mesh(mesh));
+}
+
 /// Paints artwork to cover `rect`, drawn `zoom` times larger than it rests
 /// at. Answers whether there was any to paint yet.
 pub fn paint_art(ui: &Ui, url: Option<&str>, rect: Rect, corner: CornerRadius, zoom: f32) -> bool {
     let Some(texture) = url.and_then(|url| texture(ui, url, rect.size())) else {
         return false;
     };
-    let (source, frame) = (texture.size.x / texture.size.y, rect.aspect_ratio());
-    let kept = if source > frame {
-        vec2(frame / source, 1.0)
-    } else {
-        vec2(1.0, source / frame)
-    };
     egui::Image::new(texture)
-        .uv(Rect::from_center_size(
-            pos2(0.5, 0.5),
-            kept / (zoom * ART_BLEED),
-        ))
+        .uv(kept(texture.size, rect, zoom))
         .corner_radius(corner)
         .paint_at(ui, rect);
     true
@@ -1357,9 +1514,23 @@ fn sleeve_pill(
 }
 
 pub const PLAY_PILL: Vec2 = Vec2::new(68.0, 44.0);
+/// The space around a cover that stands in its own light.
+const MAT: f32 = 10.0;
 
-/// A wide sleeve: the artwork stands full height at the left and melts
-/// into its own colour, where the title is set large over a play pill.
+/// A cover standing sharp in a frame, or its mark where there is none.
+fn framed(ui: &Ui, palette: &Palette, image: Option<&str>, name: &str, art: Rect, zoom: f32) {
+    let corner = CornerRadius::same(theme::RADIUS_PANE - MAT as u8 + 2);
+    if paint_art(ui, image, art, corner, zoom) {
+        rim(ui, art, corner);
+    } else {
+        ui.painter().rect_filled(art, corner, palette.surface);
+        let mark = Rect::from_center_size(art.center(), art.size() * 0.5 * zoom);
+        theme::paint_mark(ui.painter(), mark, name, palette.mark());
+    }
+}
+
+/// The last thing played, or the best match: its name set large in the
+/// record's own light, with the cover standing at the right.
 pub fn feature(
     ui: &mut Ui,
     app: &mut App,
@@ -1374,44 +1545,22 @@ pub fn feature(
     if !ui.is_rect_visible(rect) {
         return CardResponse::default();
     }
-    let hue = hue_of(app, image, title);
-    let hue = theme::ease_color(ui.ctx(), response.id.with("hue"), hue);
-    let palette = app.palette.toned(hue, theme::Depth::Raised);
     let hovered = ui.rect_contains_pointer(rect) || response.has_focus();
     let lift = ui
         .ctx()
         .animate_bool_with_time(response.id.with("lift"), hovered, 0.24);
     let corner = CornerRadius::same(theme::RADIUS_PANE);
-    ui.painter().rect_filled(rect, corner, palette.window);
-    // a narrow sleeve gives the type half of itself.
-    let art = Rect::from_min_size(
-        rect.min,
-        vec2(rect.height().min(rect.width() * 0.62), rect.height()),
+    let palette = paint_light(ui, app, image, title, rect, corner);
+    rim(ui, rect, corner);
+    // a narrow one gives the type half of itself.
+    let side = (rect.height() - MAT * 2.0).min(rect.width() * 0.56);
+    let art = Rect::from_center_size(
+        pos2(rect.right() - MAT - side / 2.0, rect.center().y),
+        Vec2::splat(side),
     );
-    let left = CornerRadius {
-        ne: 0,
-        se: 0,
-        ..corner
-    };
-    if paint_art(ui, image, art, left, 1.0 + 0.04 * lift) {
-        let mut edge = art;
-        edge.min.x += art.width() * 0.34;
-        // half a point over, so no sliver of artwork survives the join.
-        edge.max.x += 0.5;
-        paint_melt(ui.painter(), edge, palette.window, Melt::Right);
-    } else {
-        theme::paint_print(
-            ui.painter(),
-            rect.shrink(1.0),
-            f32::from(theme::RADIUS_PANE - 1),
-            title,
-            palette.print_ink(),
-            9.0,
-            |x, _| 1.0 - x * 1.5,
-        );
-    }
-    let text_left = rect.left() + art.width() * 0.80;
-    let text_width = (rect.right() - 22.0 - text_left).max(1.0);
+    framed(ui, &palette, image, title, art, 1.0 + 0.03 * lift);
+    let text_left = rect.left() + 22.0;
+    let text_width = (art.left() - 18.0 - text_left).max(1.0);
     // the longest word decides the size, so a title never breaks inside one.
     let mut title_size: f32 = 32.0;
     let longest = title
@@ -1442,10 +1591,10 @@ pub fn feature(
         1,
     );
     let play_rect = Rect::from_min_size(
-        pos2(text_left, rect.bottom() - 22.0 - PLAY_PILL.y),
+        pos2(text_left, rect.bottom() - 20.0 - PLAY_PILL.y),
         PLAY_PILL,
     );
-    let mut y = rect.top() + 24.0;
+    let mut y = rect.top() + 20.0;
     for (galley, ink) in [(name, palette.text), (below, palette.secondary)] {
         let line = Rect::from_min_size(pos2(text_left, y), vec2(text_width, galley.size().y));
         y = line.bottom() + 6.0;
@@ -1478,17 +1627,26 @@ pub fn card_size(width: f32) -> Vec2 {
     vec2(side, side + SLEEVE_FOOT)
 }
 
-/// A sleeve: artwork that melts into its own colour, with its name set on
-/// the colour. Artists are people rather than records, so theirs is a round
-/// portrait with the name beneath. `plays` is what its play button starts,
-/// for a sleeve that has one.
+/// A card's shape says what it stands for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// an album, a song, a podcast: the cover alone, its name beneath.
+    Record,
+    /// a playlist: a cover standing in its own light.
+    Playlist,
+    /// an artist: a round portrait, the name centred beneath.
+    Person,
+}
+
+/// One thing on a shelf or in a grid. `plays` is what its play button starts,
+/// for a card that has one.
 pub fn card(
     ui: &mut Ui,
     app: &mut App,
     image: Option<&str>,
     title: &str,
     subtitle: &str,
-    round: bool,
+    kind: Kind,
     plays: Option<&str>,
 ) -> CardResponse {
     let size = card_size(ui.max_rect().width().min(ui.clip_rect().width()));
@@ -1497,60 +1655,54 @@ pub fn card(
     if !ui.is_rect_visible(rect) {
         return CardResponse::default();
     }
-    let hue = hue_of(app, image, title);
-    let hue = theme::ease_color(ui.ctx(), response.id.with("hue"), hue);
-    let palette = app.palette.toned(hue, theme::Depth::Raised);
     let hovered = ui.rect_contains_pointer(rect) || response.has_focus();
     let lift = ui
         .ctx()
         .animate_bool_with_time(response.id.with("lift"), hovered, 0.24);
-    let zoom = 1.0 + 0.05 * lift;
-    let art = Rect::from_min_size(rect.min, Vec2::splat(size.x));
-    let corner = CornerRadius::same(theme::RADIUS_PANE - 2);
-    let (inks, inset, play_at) = if round {
-        let portrait = art.shrink(6.0);
-        let radius = CornerRadius::same((portrait.width() / 2.0).min(255.0) as u8);
-        ui.painter()
-            .circle_filled(portrait.center(), portrait.width() / 2.0, palette.window);
-        if !paint_art(ui, image, portrait, radius, zoom) {
-            theme::paint_icon(
-                ui,
-                Icon::User,
-                portrait,
-                portrait.width() * 0.3,
-                palette.secondary,
-            );
+    let zoom = 1.0 + 0.04 * lift;
+    let square = Rect::from_min_size(rect.min, Vec2::splat(size.x));
+    let corner = CornerRadius::same(theme::RADIUS_PANE);
+    let hue = hue_of(app, image, title);
+    // what stands over artwork is lit for the dark in both themes.
+    let over = Palette::dark().toned(hue, theme::Depth::Raised);
+    let (inks, inset, play_at) = match kind {
+        Kind::Person => {
+            let portrait = square.shrink(6.0);
+            let radius = portrait.width() / 2.0;
+            ui.painter()
+                .circle_filled(portrait.center(), radius, app.palette.surface);
+            let round = CornerRadius::same(radius.min(255.0) as u8);
+            if !paint_art(ui, image, portrait, round, zoom) {
+                let ink = app.palette.secondary;
+                theme::paint_icon(ui, Icon::User, portrait, radius * 0.6, ink);
+            }
+            (app.palette, 4.0, portrait.center_bottom() - vec2(0.0, 34.0))
         }
-        let play_at = portrait.center_bottom() - vec2(0.0, 34.0);
-        (app.palette, 4.0, play_at)
-    } else {
-        ui.painter().rect_filled(rect, corner, palette.window);
-        let top = CornerRadius {
-            sw: 0,
-            se: 0,
-            ..corner
-        };
-        if paint_art(ui, image, art, top, zoom) {
-            let mut edge = art;
-            edge.min.y += art.height() * 0.52;
-            edge.max.y += 0.5;
-            paint_melt(ui.painter(), edge, palette.window, Melt::Down);
-        } else {
-            theme::paint_print(
-                ui.painter(),
-                rect.shrink(1.0),
-                f32::from(theme::RADIUS_PANE - 3),
-                title,
-                palette.print_ink(),
-                8.0,
-                |_, y| 1.25 - y * 1.5,
-            );
+        Kind::Record => {
+            let corner = CornerRadius::same(theme::RADIUS + 2);
+            if paint_art(ui, image, square, corner, zoom) {
+                rim(ui, square, corner);
+            } else {
+                let page = app.palette.toned(hue, theme::Depth::Raised);
+                ui.painter().rect_filled(square, corner, page.window);
+                let mark = Rect::from_center_size(square.center(), square.size() * 0.42);
+                theme::paint_mark(ui.painter(), mark, title, page.mark());
+            }
+            let play_at = square.right_bottom() - PLAY_PILL * 0.5 - vec2(10.0, 10.0);
+            (app.palette, 3.0, play_at)
         }
-        let play_at = art.right_bottom() - PLAY_PILL * 0.5 - vec2(12.0, 6.0);
-        (palette, 16.0, play_at)
+        Kind::Playlist => {
+            let palette = paint_light(ui, app, image, title, rect, corner);
+            rim(ui, rect, corner);
+            let art =
+                Rect::from_min_size(rect.min + Vec2::splat(MAT), Vec2::splat(size.x - MAT * 2.0));
+            framed(ui, &palette, image, title, art, zoom);
+            let play_at = art.right_bottom() - PLAY_PILL * 0.5 - vec2(8.0, 8.0);
+            (palette, 16.0, play_at)
+        }
     };
-    // the name hangs just inside the melt; people are centred under theirs.
-    let mut y = rect.bottom() - 54.0;
+    let round = kind == Kind::Person;
+    let mut y = rect.bottom() - if kind == Kind::Playlist { 56.0 } else { 50.0 };
     for (text, font, ink) in [
         (title, theme::semibold(15.5), inks.text),
         (subtitle, theme::regular(13.0), inks.secondary),
@@ -1572,10 +1724,9 @@ pub fn card(
     if let Some(uri) = plays.filter(|_| lift > 0.0) {
         // it rises the last few points into place.
         let at = Rect::from_center_size(play_at + vec2(0.0, 6.0 * (1.0 - lift)), PLAY_PILL);
-        // in a ui of its own, so its arrival never moves the next sleeve.
-        let mut over = ui.new_child(UiBuilder::new().max_rect(at));
-        over.set_opacity(lift);
-        play = sleeve_pill(&mut over, app, &palette, at, response.id, uri, title);
+        faded(ui, lift, |ui| {
+            play = sleeve_pill(ui, app, &over, at, response.id, uri, title);
+        });
     }
     if response.has_focus() {
         focus_ring(ui, rect, corner, &app.palette);
@@ -1585,6 +1736,16 @@ pub fn card(
         play: play == Press::Start,
         whole: Some(response),
     }
+}
+
+/// Draws `add` at `opacity` in the same ui. A child ui would do it too, but
+/// making one renumbers every widget after it, and what they were animating
+/// jumps to their neighbours.
+pub fn faded(ui: &mut Ui, opacity: f32, add: impl FnOnce(&mut Ui)) {
+    let before = ui.opacity();
+    ui.multiply_opacity(opacity);
+    add(ui);
+    ui.set_opacity(before);
 }
 
 /// A section's heading, with an optional quiet action at its far end.

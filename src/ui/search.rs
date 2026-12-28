@@ -311,7 +311,7 @@ fn artist_card(app: &mut App, ui: &mut egui::Ui, artist: &Artist) {
         pick_image(&artist.images, 300),
         &artist.name,
         "Artist",
-        true,
+        widgets::Kind::Person,
         Some(&artist.uri),
     )
     .menu(app, &artist.uri, &artist.name);
@@ -362,7 +362,7 @@ fn album_card(app: &mut App, ui: &mut egui::Ui, album: &crate::api::models::Albu
         pick_image(&album.images, 300),
         &album.name,
         subtitle.trim_start_matches(" · "),
-        false,
+        widgets::Kind::Record,
         Some(&album.uri),
     )
     .menu(app, &album.uri, &album.name);
@@ -408,7 +408,7 @@ fn playlist_card(app: &mut App, ui: &mut egui::Ui, playlist: &crate::api::models
         pick_image(&playlist.images, 300),
         &playlist.name,
         &format!("By {}", playlist.owner_name()),
-        false,
+        widgets::Kind::Playlist,
         Some(&playlist.uri),
     )
     .menu(app, &playlist.uri, &playlist.name);
@@ -458,7 +458,7 @@ fn show_card(app: &mut App, ui: &mut egui::Ui, show: &crate::api::models::Show) 
         pick_image(&show.images, 300),
         &show.name,
         &show.publisher,
-        false,
+        widgets::Kind::Record,
         None,
     )
     .menu(app, &show.uri, &show.name);

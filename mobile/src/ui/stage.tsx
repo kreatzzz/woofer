@@ -10,16 +10,25 @@ import { useLyrics } from '@/library/queries';
 import { useSaved, setSaved } from '@/library/saved';
 import { closeStage, go, goTo, openMenu, openSheet, useNav } from '@/nav';
 import { next, previous, setRepeat, setShuffle, toggle, usePlayer, type Now } from '@/playback/store';
-import { Melt, MeltedArt } from './art';
+import { Bled, Light, Melt } from './art';
 import { PlayPill } from './button';
-import { Icon } from './icon';
+import { Icon, type IconName } from './icon';
 import { LyricsView } from './lyrics';
-import { Meter } from './meter';
+import { Fading, type Stop } from './fading';
+import { Strewn } from './mark';
 import { IconButton, Press } from './press';
 import { SeekLine } from './seek';
 import { Pull, settleStage, stage } from './stage-motion';
 import { Line, Text } from './text';
 import { On, usePlayingPalette, useTone } from './tone';
+
+// where the picture gives way to the light it casts.
+const PICTURE: readonly Stop[] = [
+  [0.5, 1],
+  [0.64, 0.84],
+  [0.8, 0.32],
+  [0.96, 0],
+];
 
 /** the full player. it is dark in either theme, like the room it is for. */
 export function Stage() {
@@ -72,7 +81,7 @@ export function Stage() {
         <GestureDetector gesture={pull}>
           <View style={{ flex: 1 }}>
             <Pull value={pull}>
-              <Playing now={now} open={open} />
+              <Playing now={now} />
             </Pull>
           </View>
         </GestureDetector>
@@ -81,7 +90,7 @@ export function Stage() {
   );
 }
 
-function Playing({ now, open }: { now: Now; open: boolean }) {
+function Playing({ now }: { now: Now }) {
   const tone = useTone();
   const { width, height } = useWindowDimensions();
   const { top, bottom } = useSafeAreaInsets();
@@ -89,6 +98,7 @@ function Playing({ now, open }: { now: Now; open: boolean }) {
   const [translating, setTranslating] = useState(false);
   const [controls, setControls] = useState(400);
   const inner = Math.min(width - 48, 480);
+  const small = inner < 310;
   const song = usePlayer((s) => s.song);
   const album = song && 'album' in song ? (song.album?.name ?? '') : '';
   const lyrics = useLyrics(words && !now.episode ? { ...now, album } : null);
@@ -100,8 +110,15 @@ function Playing({ now, open }: { now: Now; open: boolean }) {
 
   return (
     <View style={{ flex: 1 }}>
-      <View style={{ opacity: words ? 0 : 1 }}>
-        <MeltedArt url={now.art} seed={now.uri} width={width} height={picture} from={0.56} />
+      {now.art ? <Light url={now.artSmall ?? now.art} /> : null}
+      <View pointerEvents="none" style={{ opacity: words ? 0 : 1 }}>
+        {now.art ? (
+          <Fading stops={PICTURE} style={{ width, height: picture, overflow: 'hidden' }}>
+            <Bled url={now.art} />
+          </Fading>
+        ) : (
+          <Strewn seed={now.title} width={width} height={picture} inks={tone.faint} />
+        )}
       </View>
       <Melt
         color="rgb(0, 0, 0)"
@@ -192,41 +209,78 @@ function Playing({ now, open }: { now: Now; open: boolean }) {
             <SeekLine width={inner} />
           </View>
           <View style={{ marginTop: 10 + air * 14 }}>
-            <Transport now={now} />
+            <Transport now={now} small={small} />
           </View>
-          <View style={{ marginTop: 18 + air * 14 }}>
-            <Meter width={inner} watching={open} />
-          </View>
-          <View
-            style={{ marginTop: 8 + air * 10, marginHorizontal: -8, flexDirection: 'row', alignItems: 'center', gap: 4 }}
-          >
-            <Press
+          <View style={{ marginTop: 20 + air * 16, flexDirection: 'row', gap: 3 }}>
+            <Segment
+              first
+              icon={small ? undefined : now.device ? 'speaker' : 'cast'}
+              label={now.device ?? 'This phone'}
+              says={`Playing on ${now.device ?? 'this phone'}. Choose a device`}
+              on={!!now.device}
               onPress={() => openSheet('/devices')}
-              accessibilityLabel={`Playing on ${now.device ?? 'this phone'}. Choose a device`}
-              style={{ flex: 1, height: 44, paddingHorizontal: 8, flexDirection: 'row', alignItems: 'center', gap: 9 }}
-            >
-              <Icon name={now.device ? 'speaker' : 'cast'} size={21} color={now.device ? tone.accent : tone.secondary} />
-              <Line kind="meta" ink={now.device ? 'accent' : 'secondary'} style={{ flexShrink: 1 }}>
-                {now.device ?? 'This phone'}
-              </Line>
-            </Press>
-            <IconButton
-              icon="mic"
-              label="Lyrics"
-              on={words}
-              onPress={() => setWords(!words)}
-              color={words ? tone.text : tone.secondary}
             />
-            <IconButton
-              icon="list-music"
-              label="Queue"
-              onPress={() => openSheet('/queue')}
-              color={tone.secondary}
-            />
+            <Segment icon={small ? undefined : 'mic'} label="Lyrics" on={words} onPress={() => setWords(!words)} />
+            <Segment last icon={small ? undefined : 'list-music'} label="Queue" onPress={() => openSheet('/queue')} />
           </View>
         </View>
       </View>
     </View>
+  );
+}
+
+/** one of the three doors at the foot of the player, cut from one pill. */
+function Segment({
+  icon,
+  label,
+  says = label,
+  on = false,
+  first = false,
+  last = false,
+  onPress,
+}: {
+  /** left out where there is only room for the word. */
+  icon?: IconName;
+  label: string;
+  says?: string;
+  on?: boolean;
+  first?: boolean;
+  last?: boolean;
+  onPress: () => void;
+}) {
+  const tone = useTone();
+  const [left, right] = [first ? 25 : 7, last ? 25 : 7];
+  return (
+    <Press
+      onPress={onPress}
+      accessibilityLabel={says}
+      accessibilityState={{ selected: on }}
+      style={{
+        // a device's name is the longest of the three.
+        flex: first ? 1.35 : 1,
+        height: 50,
+        paddingHorizontal: 10,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 7,
+        borderTopLeftRadius: left,
+        borderBottomLeftRadius: left,
+        borderTopRightRadius: right,
+        borderBottomRightRadius: right,
+        backgroundColor: on ? tone.pressed : tone.surface,
+      }}
+    >
+      {icon ? <Icon name={icon} size={19} color={on ? tone.text : tone.secondary} /> : null}
+      <Line
+        kind="small"
+        ink={on ? 'text' : 'secondary'}
+        maxFontSizeMultiplier={1.2}
+        style={{ flexShrink: 1, fontSize: 13.5, lineHeight: 18 }}
+      >
+        {label}
+      </Line>
+    </Press>
   );
 }
 
@@ -280,7 +334,8 @@ function Heart({ uri }: { uri: string }) {
   );
 }
 
-function Transport({ now }: { now: Now }) {
+function Transport({ now, small }: { now: Now; small: boolean }) {
+  const box = small ? 52 : 62;
   const tone = useTone();
   const shuffle = usePlayer((s) => s.shuffle);
   const repeat = usePlayer((s) => s.repeat);
@@ -293,16 +348,16 @@ function Transport({ now }: { now: Now }) {
         color={shuffle ? tone.text : tone.secondary}
         onPress={() => setShuffle(!shuffle)}
       />
-      <IconButton icon="skip-back-filled" label="Previous" size={30} box={54} onPress={previous} />
+      <IconButton icon="skip-back-filled" label="Previous" size={26} box={box} filled onPress={previous} />
       <PlayPill
         playing={now.playing}
         loading={now.loading}
         onPress={toggle}
-        width={112}
-        height={70}
+        width={small ? 88 : 108}
+        height={small ? 60 : 70}
         icon={32}
       />
-      <IconButton icon="skip-forward-filled" label="Next" size={30} box={54} onPress={next} />
+      <IconButton icon="skip-forward-filled" label="Next" size={26} box={box} filled onPress={next} />
       <View>
         <IconButton
           icon="repeat"

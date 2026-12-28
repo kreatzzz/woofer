@@ -1,15 +1,18 @@
 import { useEffect } from 'react';
-import { View } from 'react-native';
+import { useWindowDimensions, View } from 'react-native';
+import { useSharedValue } from 'react-native-reanimated';
 import { send } from '@/engine';
 import type { Device, Receiver } from '@/engine/types';
 import { leaveSheet } from '@/nav';
-import { findDevices, transfer, usePlayer } from '@/playback/store';
+import { findDevices, setVolume, transfer, usePlayer } from '@/playback/store';
 import { say } from '@/ui/toast';
-import type { IconName } from '@/ui/icon';
+import { tick } from '@/lib/haptics';
+import { Icon, type IconName } from '@/ui/icon';
 import { IconButton } from '@/ui/press';
 import { MenuRow, Sounding } from '@/ui/row';
 import { Sheet } from '@/ui/sheet';
 import { useTone } from '@/ui/tone';
+import { Track } from '@/ui/track';
 
 const ICONS: Record<string, IconName> = {
   computer: 'laptop',
@@ -47,6 +50,7 @@ export default function DevicesSheet() {
       end={<IconButton icon="refresh-cw" label="Look again" onPress={() => void findDevices()} size={20} />}
     >
       <View style={{ paddingBottom: 6 }}>
+        {chosen === null ? null : <Volume />}
         <Place
           icon="smartphone"
           label="This phone"
@@ -74,6 +78,37 @@ export default function DevicesSheet() {
         ))}
       </View>
     </Sheet>
+  );
+}
+
+/** how loud another device is. this phone has buttons for its own. */
+function Volume() {
+  const tone = useTone();
+  const window = useWindowDimensions();
+  const volume = usePlayer((s) => s.volume);
+  const share = useSharedValue(volume / 100);
+  useEffect(() => share.set(volume / 100), [volume, share]);
+  const step = (by: number) => setVolume(Math.min(100, Math.max(0, volume + by)));
+  return (
+    <View
+      accessible
+      accessibilityRole="adjustable"
+      accessibilityLabel="Volume"
+      accessibilityValue={{ min: 0, max: 100, now: volume }}
+      accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+      onAccessibilityAction={(e) => step(e.nativeEvent.actionName === 'increment' ? 10 : -10)}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 20, paddingBottom: 6 }}
+    >
+      <Icon name="volume-2" size={21} color={tone.secondary} />
+      <Track
+        width={Math.min(window.width, 520) - 95}
+        share={share}
+        onSettle={(at) => {
+          tick();
+          setVolume(Math.round(at * 100));
+        }}
+      />
+    </View>
   );
 }
 

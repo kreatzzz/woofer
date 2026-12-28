@@ -11,7 +11,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { play, toggle, useHolds, usePlayer } from '@/playback/store';
-import { Art, Melt, MeltedArt } from './art';
+import { Art, DeepArt, Melt } from './art';
 import { PlayPill } from './button';
 import { Ground, leave, useDockSpace } from './page';
 import { IconButton } from './press';
@@ -23,8 +23,8 @@ import type { Palette } from '@/theme/color';
 // animated so scrolling never wakes react; it takes the same props.
 const List = Animated.createAnimatedComponent(FlashList) as unknown as typeof FlashList;
 
-/** a page in its artwork's colour: the picture melts into the ground, the
- *  name stands at its foot, and the list goes on from there. */
+/** a page in its artwork's colour: the picture goes out of focus into the
+ *  ground, the name stands at its foot, and the list goes on from there. */
 export function Room<T>({
   art,
   accentFrom = art,
@@ -61,7 +61,7 @@ export function Room<T>({
   foot?: ReactElement | null;
   empty?: ReactElement | null;
 }) {
-  const own = useThingPalette(accentFrom, seed, 'room');
+  const own = useThingPalette(accentFrom, title || seed, 'room');
   const palette = given ?? own;
   const space = useDockSpace();
   const scrolled = useSharedValue(0);
@@ -88,6 +88,7 @@ export function Room<T>({
           <On palette={palette}>
             <Head
               art={art}
+              small={accentFrom}
               seed={seed}
               round={round}
               title={title}
@@ -110,6 +111,7 @@ export function Room<T>({
 
 function Head({
   art,
+  small,
   seed,
   round,
   title,
@@ -120,6 +122,7 @@ function Head({
   actions,
 }: {
   art: string | null;
+  small: string | null;
   seed: string;
   round: boolean;
   title: string;
@@ -142,11 +145,11 @@ function Head({
     <View>
       {round ? (
         <View style={{ paddingTop: top + 34, paddingBottom: 22, alignItems: 'center' }}>
-          <Art url={art} seed={seed} size={Math.min(188, reach * 0.6)} round />
+          <Art url={art} seed={title} size={Math.min(188, reach * 0.6)} round />
         </View>
       ) : (
         <Animated.View style={stretch}>
-          <MeltedArt url={art} seed={seed} width={width} height={reach} from={0.32} />
+          <DeepArt url={art} small={small} name={title || seed} width={width} height={reach} />
           {/* the clock has to stay readable on any record. */}
           <Melt
             color={tone.ground}

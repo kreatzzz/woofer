@@ -1133,11 +1133,27 @@ mod tests {
         }
         let output = home_frame(&ctx, &mut app, Vec::new());
         let label = text_bounds(&output, "Liked Songs").expect("liked shortcut must render");
+        // the ids of a page must not depend on what is hovered: what eases by
+        // id, like a card's colour, would start from its neighbour's.
+        let widgets = |ctx: &egui::Context| -> std::collections::HashSet<egui::Id> {
+            ctx.viewport(|viewport| {
+                let layers = viewport.prev_pass.widgets.layers();
+                layers
+                    .flat_map(|(_, widgets)| widgets.iter().map(|widget| widget.id))
+                    .collect()
+            })
+        };
+        let still = widgets(&ctx);
         home_frame(
             &ctx,
             &mut app,
             vec![egui::Event::PointerMoved(label.center())],
         );
+        for _ in 0..2 {
+            home_frame(&ctx, &mut app, Vec::new());
+        }
+        let hovered = widgets(&ctx);
+        assert!(!still.is_empty() && still.is_subset(&hovered));
         let play = ctx
             .interactive_rects_last_pass()
             .into_iter()
@@ -1255,7 +1271,8 @@ mod tests {
         };
         let mut output = ctx.run_ui(input, |ui| {
             let start = ui.cursor().min;
-            crate::ui::widgets::card(ui, &mut app, None, "Bonobo", "Artist", true, Some("a"));
+            let person = crate::ui::widgets::Kind::Person;
+            crate::ui::widgets::card(ui, &mut app, None, "Bonobo", "Artist", person, Some("a"));
             let width = ui.min_rect().right() - start.x;
             let used = 4.0 * width + 3.0 * crate::ui::widgets::CARD_GAP;
             assert!((0.0..4.0).contains(&(880.0 - used)));

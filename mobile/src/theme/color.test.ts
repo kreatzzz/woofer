@@ -16,7 +16,7 @@ function contrast(one: string, other: string) {
 
 test('ink reads on every record, light and dark', () => {
   for (const dark of [true, false]) {
-    for (const depth of ['quiet', 'room', 'raised'] as Depth[]) {
+    for (const depth of ['quiet', 'room', 'sheet', 'raised'] as Depth[]) {
       for (let step = 0; step < 24; step++) {
         const at = (shift: number) =>
           Math.round(127.5 + 127.5 * Math.cos((step / 24) * 2 * Math.PI + shift));

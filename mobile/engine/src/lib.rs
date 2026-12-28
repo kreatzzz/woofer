@@ -20,15 +20,13 @@ use serde_json::{Value, json};
 use woofer::backend::{Backend, Command, Waker};
 use woofer::paths::AppDirs;
 use woofer::player::EngineConfig;
-use woofer::vis::{AudioTap, FFT_SAMPLES, LAG, Meter};
+use woofer::vis::AudioTap;
 
 pub use wire::{Config, Order};
 
 /// Takes one piece of news, as JSON. It is called from the engine's thread.
 pub type Listener = Arc<dyn Fn(String) + Send + Sync>;
 
-/// How often the meter moves while the full player shows it.
-const METER_FRAME: Duration = Duration::from_millis(40);
 /// A sleep this long costs nothing; news and orders end it early.
 const IDLE: Duration = Duration::from_secs(30);
 
@@ -42,8 +40,6 @@ pub struct Bridge {
     backend: Arc<Mutex<Backend>>,
     waker: Waker,
     config: Mutex<Config>,
-    tap: Arc<AudioTap>,
-    metering: Arc<AtomicBool>,
     stopping: Arc<AtomicBool>,
     listener: Listener,
     latest: Latest,
@@ -56,49 +52,31 @@ impl Bridge {
         if let Err(error) = dirs.ensure() {
             log::error!("unable to create Woofer's folders: {error}");
         }
-        let tap = AudioTap::new();
         let waker = Waker::default();
         let backend = Backend::spawn(
             dirs.clone(),
-            engine_config(&config, &dirs, &tap),
+            engine_config(&config, &dirs),
             config.web_client_id.clone(),
             waker.clone(),
         );
         let backend = Arc::new(Mutex::new(backend));
-        let metering = Arc::new(AtomicBool::new(false));
         let stopping = Arc::new(AtomicBool::new(false));
         let latest = Latest::default();
         let pump = {
             let latest = latest.clone();
             let (backend, waker, listener) = (backend.clone(), waker.clone(), listener.clone());
-            let (metering, stopping, tap) = (metering.clone(), stopping.clone(), tap.clone());
+            let stopping = stopping.clone();
             std::thread::Builder::new()
                 .name("woofer-bridge".into())
                 .spawn(move || {
-                    let mut meter = Meter::default();
-                    let mut stepped = Instant::now();
                     while !stopping.load(Ordering::Acquire) {
-                        let moving = metering.load(Ordering::Acquire) || !meter.settled();
-                        waker.sleep(if moving { METER_FRAME } else { IDLE });
+                        waker.sleep(IDLE);
                         let news = lock(&backend).poll();
                         for event in news {
                             if let Some(news) = wire::news(event) {
                                 note(&latest, &news);
                                 listener(news.to_string());
                             }
-                        }
-                        let since = stepped.elapsed();
-                        if moving && since >= METER_FRAME {
-                            stepped = Instant::now();
-                            let samples = if metering.load(Ordering::Acquire) {
-                                tap.window(FFT_SAMPLES, LAG)
-                            } else {
-                                vec![0.0; FFT_SAMPLES]
-                            };
-                            let levels = meter.step(&samples, since.as_secs_f32().min(0.1));
-                            listener(
-                                json!({"event": "meter", "levels": coarse(&levels)}).to_string(),
-                            );
                         }
                     }
                 })
@@ -108,8 +86,6 @@ impl Bridge {
             backend,
             waker,
             config: Mutex::new(config),
-            tap,
-            metering,
             stopping,
             listener,
             latest,
@@ -143,11 +119,6 @@ impl Bridge {
                     }),
                 }
             }
-            Order::Meter { on } => {
-                self.metering.store(on, Ordering::Release);
-                self.waker.wake();
-                return;
-            }
             Order::Configure { mut config } => {
                 {
                     let current = lock(&self.config);
@@ -155,7 +126,7 @@ impl Bridge {
                     config.cache_dir.clone_from(&current.cache_dir);
                 }
                 let dirs = config.dirs();
-                let engine = engine_config(&config, &dirs, &self.tap);
+                let engine = engine_config(&config, &dirs);
                 *lock(&self.config) = config;
                 Command::RestartEngine(engine)
             }
@@ -228,14 +199,6 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-/// Two decimals are more than a bar on a phone can show.
-fn coarse(levels: &[f32]) -> Vec<Value> {
-    levels
-        .iter()
-        .map(|level| json!((level * 100.0).round() / 100.0))
-        .collect()
-}
-
 /// Empties a folder of things that can be fetched again.
 fn clear(folder: &std::path::Path) -> u64 {
     let Ok(entries) = std::fs::read_dir(folder) else {
@@ -258,7 +221,7 @@ fn clear(folder: &std::path::Path) -> u64 {
     bytes
 }
 
-fn engine_config(config: &Config, dirs: &AppDirs, tap: &Arc<AudioTap>) -> EngineConfig {
+fn engine_config(config: &Config, dirs: &AppDirs) -> EngineConfig {
     EngineConfig {
         device_name: config.device_name.trim().to_string(),
         bitrate_kbps: config.bitrate,
@@ -274,7 +237,7 @@ fn engine_config(config: &Config, dirs: &AppDirs, tap: &Arc<AudioTap>) -> Engine
         audio_cache_dir: (config.cache_mb > 0).then(|| dirs.audio_cache_dir()),
         audio_cache_limit: Some(config.cache_mb.max(64) * 1024 * 1024),
         buffer_ms: woofer::sink::DEFAULT_BUFFER_MS,
-        tap: Arc::clone(tap),
+        tap: AudioTap::new(),
         eq: woofer::eq::SharedEq::default(),
     }
 }
@@ -325,10 +288,10 @@ mod tests {
     fn an_interface_that_comes_late_hears_how_things_stand() {
         let latest = Latest::default();
         note(&latest, &json!({"event": "auth", "status": "connected"}));
-        note(&latest, &json!({"event": "meter", "levels": []}));
+        note(&latest, &json!({"event": "answer", "id": 1}));
         let song = json!({"event": "local", "playback": "playing", "positionMs": 1000});
         note(&latest, &song);
-        assert_eq!(lock(&latest).len(), 2, "a meter's level is old at once");
+        assert_eq!(lock(&latest).len(), 2, "an answer is only for who asked");
         let later = Duration::from_secs(2);
         assert_eq!(caught_up(&song, later)["positionMs"], 3000);
         let paused = json!({"event": "local", "playback": "paused", "positionMs": 1000});
@@ -367,21 +330,6 @@ mod tests {
         assert!(url.starts_with("https://accounts.spotify.com/authorize?"));
         bridge.send(r#"{"do":"cancelSignIn"}"#);
         assert_eq!(hear(&rx, "auth")["status"], "signedOut");
-        bridge.stop();
-        let _ = std::fs::remove_dir_all(root);
-    }
-
-    #[test]
-    fn the_meter_runs_only_while_it_is_watched() {
-        let (mut bridge, rx, root) = started("meter");
-        bridge.send(r#"{"do":"meter","on":true}"#);
-        let levels = hear(&rx, "meter");
-        assert_eq!(levels["levels"].as_array().unwrap().len(), 48);
-        bridge.send(r#"{"do":"meter","on":false}"#);
-        std::thread::sleep(METER_FRAME * 3);
-        while rx.try_recv().is_ok() {}
-        std::thread::sleep(METER_FRAME * 4);
-        assert!(rx.try_recv().is_err());
         bridge.stop();
         let _ = std::fs::remove_dir_all(root);
     }

@@ -8,7 +8,7 @@ import { On, usePlayingPalette } from './tone';
 
 const IOS = Platform.OS === 'ios';
 
-/** a sheet over the page, in the colour of what it is about. */
+/** a sheet over the page, with a trace of the colour of what it is about. */
 export function Sheet({
   title,
   end,
@@ -25,7 +25,7 @@ export function Sheet({
 }) {
   // over the full player, which is dark in either theme, sheets are too.
   const stage = useNav((s) => s.stage);
-  const own = usePlayingPalette('raised', stage ? true : undefined);
+  const own = usePlayingPalette('sheet', stage ? true : undefined);
   const palette = given ?? own;
   const { bottom } = useSafeAreaInsets();
   const { height } = useWindowDimensions();

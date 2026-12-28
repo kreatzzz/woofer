@@ -2,11 +2,18 @@
 
 ## Desktop player, December 2026
 
-Woofer is a shelf of record sleeves. Every surface takes one real colour
-from the artwork it belongs to, the artwork melts into that colour, and the
-type is set straight on it. HearHere and Apple Music are the references; the
-sign-in poster's sine-wave print is the part that is ours, and it returns
-wherever there is no artwork.
+Woofer is a shelf of records, and a card's shape says what it holds. Colour
+comes from the artwork and stays quiet; the artwork itself does the work,
+and where it ends it goes out of focus instead of fading to a colour. Hear
+Here and Apple Music are the references. Ours are the marks, the kinds of
+card, the sign-in poster and the dog.
+
+### Logo
+
+- A floppy-eared dog tilts its head at the sound, and its muzzle is a speaker
+  cone. Three flat colours: green `#54e596`, ink `#0b2417`, cream `#fbf6ea`.
+- `packaging/icons/woofer.svg` is the app icon. `assets/icons/woofer.svg` is
+  the head in one ink, for the menu bar, the tray and inside the app.
 
 ### Colour
 
@@ -24,14 +31,22 @@ wherever there is no artwork.
 - Colour is voted for by hue, so a little sky outweighs a lot of fog. A
   cover with no colour gives a grey page.
 - Green is for Liked Songs, the sign-in poster, and nothing playing.
-- Colours that arrive late ease in over 400 ms.
+- A page keeps enough of its colour to be told from its neighbour and no
+  more. Nothing on a card fades from one colour to another.
+- The room's colour eases over 400 ms. A card's never does: an eased colour
+  is kept by id, and must not depend on what is hovered.
 
 ### Artwork
 
-- Artwork melts (`widgets::paint_melt`); it is not boxed. Sleeves melt
-  downward, features and tiles to the right, rooms both ways.
-- Whatever has no artwork gets a print (`theme::paint_print`): fine sine
-  lines whose frequencies come from its name, so no two match.
+- **Focus.** Large artwork goes out of focus towards its edge
+  (`widgets::paint_unfocus`) and only then gives way to the ground.
+- **Light.** A card, the player and the full player are lit by the cover
+  itself, far out of focus and shaded until white words read on it
+  (`images::Soft`, `widgets::paint_light`).
+- **Marks.** Whatever has no picture gets a mark (`theme::paint_mark`): four
+  simple shapes in a square, chosen by its name, so it is the same on the
+  desktop and the phone. Pages without artwork strew it faintly across
+  their head. Liked Songs has a heart.
 - Small covers in rows are square with soft corners. People are round.
 
 ### Layout
@@ -70,11 +85,14 @@ wherever there is no artwork.
 - **Play pill.** Wide rather than round, in the page's lightest ink: 68 × 44
   on sleeves and in the player, 116 × 72 in the full player. It is the one
   filled control on a surface.
-- **Sleeve** (`widgets::card`). Artwork over its own colour, name inside.
-  The play pill fades in on hover without moving its neighbours, and
-  pauses when the sleeve is what is playing.
-- **Feature** (`widgets::feature`). A sleeve on its side and two places
-  wide: the last thing played, and the top search result.
+- **Cards** (`widgets::card`). An album, song or podcast is the cover alone
+  with its name beneath. A playlist is a cover framed in its own light, name
+  inside the frame. A person is round, name centred. The play pill fades in
+  on hover, and pauses when the card is what is playing.
+- **Places.** Shortcuts are full pills with a round picture, in one flat,
+  quiet colour of their own.
+- **Feature** (`widgets::feature`). The last thing played, and the top search
+  result: the name set large at the left, the cover standing at the right.
 - **Track row.** Cover first, and a click on it plays. Numbers show only
   where covers do not. Sorting is one menu over the list, not a header row.
 - **Menus.** Anything that stands for a song, playlist, album, artist or
@@ -97,15 +115,15 @@ wherever there is no artwork.
   and the scroll bar has a 9-point lane so it never crosses a row.
 - **Library.** Four kinds sit side by side; the chosen one opens to show its
   name and the rest are icons. Rows are 58 tall with a 44 cover and two
-  lines. Liked Songs wears its own green print.
+  lines. Liked Songs wears green and its heart.
 - **Queue.** The playing song crowns the sheet: its artwork runs to the
-  edges and melts into the list's ground. Clicking it opens the full player.
+  edges and goes out of focus above the list. Clicking it opens the full player.
 
 ### The full player
 
 - Opens from the player's cover or F; Esc, F or the chevron put it away. It
   rises into place over 340 ms and is dark in either theme.
-- The artwork bleeds off the top left corner into one deep field. The song
+- The artwork bleeds off the top left corner into its own light. The song
   and its controls stand at the foot of it and the words run beside them.
   Without words, the song glides to the middle.
 - Under the transport, 48 bars are both the audio meter and the volume. They
@@ -135,16 +153,18 @@ wherever there is no artwork.
 ## Phone app, December 2026
 
 The phone app is the desktop's sibling: the same colour from artwork, Phosphor
-icons, print-like sleeves and green poster, laid out for a thumb. It lives in
+icons, marks, kinds of card and green poster, laid out for a thumb. It lives in
 `mobile/src/ui`, and `mobile/src/theme/color.ts` is the port of `src/theme.rs`.
 
-- **Rooms.** Each page takes its colour from its own artwork, which melts into
-  the ground. Pages without artwork keep a trace of what is playing.
+- **Rooms.** Each page takes a quiet colour from its own artwork, which goes
+  out of focus above the title. A sheet is nearly neutral, so its rows lead.
 - **The dock.** One floating, rounded piece holds the playing song and the
   tabs. Pages scroll beneath it. It grows into the full player when tapped or
   dragged, and the cover travels with it, always following the finger.
-- **The stage.** The full player's seek line is a wave while music plays and
-  settles flat when it pauses. The audio meter is the desktop's.
+- **The stage.** The full player stands in the cover's own light. Its seek
+  line is a plain rounded track: the wave and the audio meter are the
+  desktop's. The device, the lyrics and the queue share one pill at the foot,
+  which drops its icons on the smallest phones.
 - **Touch.** Pressing shrinks a control slightly and at once. Targets are at
   least 44 points. Swiping down closes the player and the sheets.
 - **Movement.** Springs for what a finger moves, short ease-outs for the rest,

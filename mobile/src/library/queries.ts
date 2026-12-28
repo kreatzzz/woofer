@@ -307,16 +307,22 @@ export const useTranslation = (uri: string, lines: string[], target: string, ena
     },
   });
 
-/** the colour a picture votes for, worked out by the engine once. */
-export const useAccent = (url: string | null | undefined): Rgb | null =>
+/** the colour a picture votes for and how bright it is out of focus, worked
+ *  out by the engine once. */
+const useLook = (url: string | null | undefined) =>
   useQuery({
     queryKey: ['accent', url],
     enabled: !!url,
     staleTime: Infinity,
     gcTime: Infinity,
-    queryFn: async () =>
-      (await sendAndHear({ do: 'accent', url: url! }, 'accent', (n) => n.url === url)).color,
-  }).data ?? null;
+    queryFn: () => sendAndHear({ do: 'accent', url: url! }, 'accent', (n) => n.url === url),
+  }).data;
+
+export const useAccent = (url: string | null | undefined): Rgb | null => useLook(url)?.color ?? null;
+
+/** how much shade a picture out of focus needs for white words to read. */
+export const useShade = (url: string | null | undefined) =>
+  1 - Math.min(1, (0.075 / Math.max(0.001, useLook(url)?.bright ?? 0.6)) ** (1 / 2.2));
 
 /** forgets one page of a list and what follows, after an edit. */
 export function useRefresh() {

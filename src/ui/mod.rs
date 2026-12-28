@@ -170,13 +170,6 @@ fn library_open(app: &App, ui: &egui::Ui) -> bool {
     (app.settings.sidebar_visible || reached) && ui.available_width() >= LIBRARY_MIN_WIDTH
 }
 
-/// The player's own palette.
-fn playing_palette(app: &mut App, ctx: &egui::Context) -> theme::Palette {
-    let hue = app.playing_hue();
-    let hue = theme::ease_color(ctx, egui::Id::new("playing-hue"), hue);
-    app.palette.toned(hue, theme::Depth::Raised)
-}
-
 /// The palette of a sheet beside the page: the player's colour, a shade
 /// deeper so the player still stands out where it floats over one.
 fn sheet_palette(app: &mut App, ctx: &egui::Context) -> theme::Palette {

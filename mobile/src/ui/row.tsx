@@ -97,7 +97,7 @@ export const SongRow = memo(function SongRow({
     >
       {number === undefined ? (
         <View>
-          <Art url={artOf(item, 120)} seed={item.uri} size={48} radius={10} />
+          <Art url={artOf(item, 120)} seed={item.name} size={48} radius={10} />
           {current ? (
             <View
               style={{
@@ -185,7 +185,7 @@ export function ThingRow({
         gap: 14,
       }}
     >
-      <Art url={url} seed={seed} size={size} round={round} radius={12} />
+      <Art url={url} seed={title} size={size} round={round} radius={12} />
       <View style={{ flex: 1, gap: 2 }}>
         <Line kind="name" ink={holds === null ? 'text' : 'accent'}>
           {title}

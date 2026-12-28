@@ -506,8 +506,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui, ground: egui::Color32) {
                 let rect = rect.translate(vec2(0.0, shift));
                 if ui.is_rect_visible(rect) {
                     let corner = CornerRadius::same(theme::RADIUS + 2);
-                    // Liked Songs is the one place with a print of its own,
-                    // and wears it here too.
+                    // Liked Songs keeps its green here too.
                     let house = palette;
                     let palette = if entry.liked {
                         house.toned(theme::SIGNATURE, theme::Depth::Raised)
@@ -517,15 +516,6 @@ fn contents(app: &mut App, ui: &mut egui::Ui, ground: egui::Color32) {
                     if entry.liked {
                         let tile = rect.shrink2(vec2(0.0, 2.0));
                         ui.painter().rect_filled(tile, corner, palette.window);
-                        theme::paint_print(
-                            ui.painter(),
-                            tile.shrink(1.0),
-                            f32::from(theme::RADIUS + 1),
-                            super::widgets::LIKED_SONGS,
-                            palette.print_ink(),
-                            6.0,
-                            |x, _| x * 1.3 - 0.2,
-                        );
                     }
                     let hover = ui.ctx().animate_bool_with_time(
                         response.id.with("hover"),
@@ -583,12 +573,21 @@ fn contents(app: &mut App, ui: &mut egui::Ui, ground: egui::Color32) {
                         );
                         let round = if entry.round { COVER / 2.0 } else { 11.0 };
                         if entry.liked {
-                            theme::paint_icon(
-                                ui,
-                                Icon::HeartFilled,
-                                cover_rect,
-                                20.0,
-                                palette.accent,
+                            theme::paint_mark(
+                                ui.painter(),
+                                cover_rect.shrink(12.0),
+                                super::widgets::LIKED_SONGS,
+                                palette.mark(),
+                            );
+                        } else if entry.image.is_none() && !entry.round {
+                            let hue = theme::field_for(&entry.name);
+                            let own = palette.toned(hue, theme::Depth::Raised);
+                            ui.painter().rect_filled(cover_rect, round, own.window);
+                            theme::paint_mark(
+                                ui.painter(),
+                                cover_rect.shrink(11.0),
+                                &entry.name,
+                                own.mark(),
                             );
                         } else {
                             super::widgets::paint_cover(

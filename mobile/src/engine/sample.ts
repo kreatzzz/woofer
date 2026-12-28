@@ -25,7 +25,11 @@ import type {
 const pictures = (url: string) =>
   [640, 300, 120].map((width) => ({ url: `${url}/${width}x${width}bb.jpg`, width, height: width }));
 
-const accents = new Map<string, Rgb>();
+const accents = new Map<string, { color: Rgb; bright: number }>();
+const look = (from: { accent: number[]; bright: number }) => ({
+  color: from.accent as unknown as Rgb,
+  bright: from.bright,
+});
 const page = <T>(items: T[]): Page<T> => ({ items, total: items.length, limit: 50, offset: 0, next: null });
 
 const records = data.records.map((record, r) => {
@@ -65,7 +69,7 @@ const records = data.records.map((record, r) => {
       is_playable: true,
     };
   });
-  for (const { url } of [...album.images, ...artist.images]) accents.set(url, record.accent as unknown as Rgb);
+  for (const { url } of [...album.images, ...artist.images]) accents.set(url, look(record));
   return { artist, album, tracks };
 });
 
@@ -80,7 +84,7 @@ const shows = data.podcasts.map((podcast, p) => {
     total_episodes: podcast.total,
     episodes: null,
   };
-  for (const { url } of show.images) accents.set(url, podcast.accent as unknown as Rgb);
+  for (const { url } of show.images) accents.set(url, look(podcast));
   const episodes = podcast.episodes.map(([name, ms, date, about], e): Episode => ({
     id: `episode${p}x${e}`,
     uri: `spotify:episode:episode${p}x${e}`,
@@ -118,7 +122,7 @@ const lists = (
     uri: `spotify:playlist:list${i}`,
     name,
     description,
-    // a playlist nobody gave a picture shows its own print.
+    // a playlist nobody gave a picture shows its own mark.
     images: i === 1 ? [] : tracks[0]!.album!.images,
     owner,
     public: false,
@@ -244,7 +248,6 @@ let queue: string[] = [];
 let at = 0;
 let startedAt = 0;
 let ending: ReturnType<typeof setTimeout> | undefined;
-let metering: ReturnType<typeof setInterval> | undefined;
 const local: LocalState = {
   playback: 'stopped',
   track: null,
@@ -332,17 +335,6 @@ const LINES = [
   'One more song or two',
 ];
 
-function wave() {
-  const now = Date.now() / 1000;
-  const on = local.playback === 'playing';
-  const levels = Array.from({ length: 48 }, (_, i) =>
-    on
-      ? Math.max(0, (0.95 - i * 0.014) * (0.55 + 0.45 * Math.sin(now * (2 + (i % 5) * 0.7) + i * 1.7)))
-      : 0,
-  );
-  tell({ event: 'meter', levels });
-}
-
 export const sample: Engine = {
   sample: true,
   start(_config: Config, listener) {
@@ -399,12 +391,8 @@ function obey(order: Order) {
       return report({ shuffle: order.on });
     case 'repeat':
       return report({ repeat: order.mode });
-    case 'meter':
-      clearInterval(metering);
-      if (order.on) metering = setInterval(wave, 40);
-      return;
     case 'accent':
-      return tell({ event: 'accent', url: order.url, color: accents.get(order.url) ?? [84, 229, 150] });
+      return tell({ event: 'accent', url: order.url, ...(accents.get(order.url) ?? { color: [84, 229, 150], bright: 0.5 }) });
     case 'lyrics': {
       const gap = order.durationMs / (LINES.length + 2);
       return tell({

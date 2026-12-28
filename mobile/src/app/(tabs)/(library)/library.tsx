@@ -11,16 +11,16 @@ import {
 } from '@/library/queries';
 import { go, goTo, openMenu, openSheet, useNav } from '@/nav';
 import { usePlayer } from '@/playback/store';
-import { SIGNATURE, toned } from '@/theme/color';
-import { Print } from '@/ui/art';
+import { SIGNATURE } from '@/theme/color';
 import { Button } from '@/ui/button';
 import { Chips } from '@/ui/chips';
 import { Field } from '@/ui/field';
+import { LIKED } from '@/ui/mark';
 import { Ground, Notice, PageTitle, Under, useDockSpace, Waiting } from '@/ui/page';
-import { IconButton, Press } from '@/ui/press';
+import { IconButton } from '@/ui/press';
 import { GUTTER, ThingRow } from '@/ui/row';
-import { Text } from '@/ui/text';
-import { On, useDark, usePlayingPalette } from '@/ui/tone';
+import { Place } from '@/ui/sleeve';
+import { usePlayingPalette } from '@/ui/tone';
 
 const KINDS = [
   { value: 'playlist', label: 'Playlists' },
@@ -157,38 +157,19 @@ export default function Library() {
   );
 }
 
-/** green wherever it stands, and wearing its own print. */
+/** green wherever it stands. */
 function LikedSongs() {
-  const dark = useDark();
-  const palette = useMemo(() => toned(SIGNATURE, 'raised', dark), [dark]);
   const { total } = useLiked();
-  const [width, setWidth] = useState(0);
   return (
-    <On palette={palette}>
-      <Press
+    <View style={{ marginBottom: 10 }}>
+      <Place
+        url={null}
+        seed="liked"
+        title={LIKED}
+        sub={total === null ? ' ' : counted(total, 'song')}
+        field={SIGNATURE}
         onPress={() => go('liked')}
-        depth={0.985}
-        accessibilityLabel="Liked Songs"
-        onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
-        style={{
-          height: 104,
-          marginHorizontal: GUTTER,
-          marginBottom: 10,
-          padding: 18,
-          borderRadius: 24,
-          overflow: 'hidden',
-          justifyContent: 'flex-end',
-          backgroundColor: palette.ground,
-        }}
-      >
-        <View style={{ position: 'absolute', inset: 0 }}>
-          {width ? <Print seed="Liked Songs" width={width} height={104} /> : null}
-        </View>
-        <Text kind="section">Liked Songs</Text>
-        <Text kind="meta" ink="secondary">
-          {total === null ? ' ' : counted(total, 'song')}
-        </Text>
-      </Press>
-    </On>
+      />
+    </View>
   );
 }

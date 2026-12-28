@@ -58,7 +58,7 @@ export function Button({
   );
 }
 
-/** play, wide rather than round. */
+/** play, wide rather than round, in the page's strongest ink. */
 export function PlayPill({
   playing,
   loading = false,
@@ -86,7 +86,7 @@ export function PlayPill({
         borderRadius: height / 2,
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: tone.accent,
+        backgroundColor: tone.text,
       }}
     >
       {loading ? (

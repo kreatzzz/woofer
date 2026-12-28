@@ -17,7 +17,7 @@ use crate::api::{
     AccountId, ApiError, ApiGateway, ApiSource, NetActivity, Operation, PlayRequest, PlaylistId,
     SessionState, TokenProvider, WebTokens,
 };
-use crate::images::{ArtLoader, accent_color};
+use crate::images::{ArtLoader, Soft, accent_color};
 use crate::paths::AppDirs;
 use crate::player::{
     Engine, EngineConfig, EngineEvent, Heard, KeptPlayer, LocalState, PlaybackResume, PlayerCommand,
@@ -567,6 +567,7 @@ pub enum Event {
     Accent {
         url: String,
         color: [u8; 3],
+        soft: Soft,
     },
     Error(String),
     /// GitHub answered an update check, or the request failed.
@@ -1995,12 +1996,13 @@ impl Worker {
         let waker = self.waker.clone();
         tokio::spawn(async move {
             if let Ok(bytes) = art.fetch(&url).await {
-                let color = tokio::task::spawn_blocking(move || accent_color(&bytes))
-                    .await
-                    .ok()
-                    .flatten();
-                if let Some(color) = color {
-                    let _ = events.send(Event::Accent { url, color });
+                let read =
+                    tokio::task::spawn_blocking(move || accent_color(&bytes).zip(Soft::of(&bytes)))
+                        .await
+                        .ok()
+                        .flatten();
+                if let Some((color, soft)) = read {
+                    let _ = events.send(Event::Accent { url, color, soft });
                     waker.wake();
                 }
             }

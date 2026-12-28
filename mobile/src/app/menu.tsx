@@ -39,7 +39,7 @@ function Menu({ thing }: { thing: Thing }) {
   const { art, sub } = facts(thing);
   // over the full player, which is dark in either theme, menus are too.
   const stage = useNav((s) => s.stage);
-  const palette = useThingPalette(art, item.uri, 'raised', stage ? true : undefined);
+  const palette = useThingPalette(art, item.uri, 'sheet', stage ? true : undefined);
   const mine = kind === 'playlist' && item.owner.id === me;
   const episode = kind === 'track' && isEpisode(item) ? item : null;
   const song = kind === 'track' && !isEpisode(item) ? item : null;
@@ -58,7 +58,7 @@ function Menu({ thing }: { thing: Thing }) {
       <View
         style={{ padding: 20, paddingTop: 16, paddingBottom: 12, flexDirection: 'row', alignItems: 'center', gap: 14 }}
       >
-        <Art url={art} seed={item.uri} size={58} round={kind === 'artist'} radius={13} />
+        <Art url={art} seed={item.name} size={58} round={kind === 'artist'} radius={13} />
         <View style={{ flex: 1, gap: 2 }}>
           <Line kind="name" style={{ fontSize: 18, lineHeight: 23 }}>
             {item.name}

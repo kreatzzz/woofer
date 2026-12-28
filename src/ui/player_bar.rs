@@ -1,5 +1,5 @@
 //! the player: one pill floating at the foot of the window, always in the
-//! colour of what is playing. it reads left to right as a sentence would:
+//! light of what is playing. it reads left to right as a sentence would:
 //! what you can do, what is on, what goes with it.
 
 use std::ops::RangeInclusive;
@@ -43,20 +43,22 @@ pub fn show(app: &mut App, root: &mut egui::Ui, span: RangeInclusive<f32>) {
     ui.interact(body, ui.id().with("ground"), Sense::click());
 
     let house = app.palette;
-    app.palette = super::playing_palette(app, ui.ctx());
-    let palette = app.palette;
     ui.painter().add(
         egui::epaint::Shadow {
             offset: [0, 10],
             blur: 32,
             spread: 0,
-            color: palette.shadow,
+            color: house.shadow,
         }
         .as_shape(body, HEIGHT / 2.0),
     );
-    ui.painter().rect_filled(body, HEIGHT / 2.0, palette.window);
-
     let now = app.now_playing();
+    let art = now
+        .as_ref()
+        .and_then(|now| now.art_url.clone().or_else(|| now.art_small.clone()));
+    let name = now.as_ref().map_or(widgets::LIKED_SONGS, |now| &now.uri);
+    app.palette = widgets::paint_light(ui, app, art.as_deref(), name, body, HEIGHT / 2.0);
+    widgets::rim(ui, body, egui::CornerRadius::same((HEIGHT / 2.0) as u8));
     // the ends drop their quieter tools as the pill narrows; the song in
     // the middle takes whatever is left.
     let modes = width >= 760.0;

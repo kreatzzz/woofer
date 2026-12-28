@@ -2,9 +2,11 @@ import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { memo } from 'react';
 import { type StyleProp, StyleSheet, View, type ViewStyle } from 'react-native';
-import Svg, { Path } from 'react-native-svg';
-import { hash } from '@/theme/color';
-import { useTone } from './tone';
+import { useShade } from '@/library/queries';
+import { fieldFor, toned } from '@/theme/color';
+import { Fading, type Stop } from './fading';
+import { Mark, Strewn } from './mark';
+import { useDark, useTone } from './tone';
 
 /** joins points with curves through their midpoints, so a few of them make a
  *  smooth line. */
@@ -20,57 +22,7 @@ export function curving() {
   };
 }
 
-/** the sign-in poster's sine lines, with frequencies of the name's own, so
- *  no two prints match. the same drawing as the desktop's `paint_print`. */
-function printed(seed: string, width: number, height: number, spacing: number) {
-  const bits = hash(seed);
-  const choose = (shift: number, from: number, to: number) =>
-    from + ((to - from) * ((bits >>> shift) & 0xff)) / 255;
-  const [long, sweep] = [choose(0, 3.6, 6.8), choose(8, 2.4, 4.2)];
-  const [short, turn] = [choose(16, 1.8, 4.4), choose(24, 2.6, 4.6)];
-  const rows = Math.ceil((height * 1.7) / spacing);
-  const steps = Math.round(Math.min(30, Math.max(12, width / 13)));
-  let path = '';
-  const curve = curving();
-  for (let row = 0; row < rows; row++) {
-    const t = row / rows;
-    // one step past the edge: a curve ends half way to its last point.
-    for (let step = 0; step <= steps + 1; step++) {
-      const x = step / steps;
-      const wave = Math.sin(x * long + t * sweep) * 0.2 + Math.cos(x * short - t * turn) * 0.12;
-      const y = (t * 1.7 - 0.35 + wave) * height;
-      path += curve(step, x * width, y);
-    }
-  }
-  return path;
-}
-
-export const Print = memo(function Print({
-  seed,
-  width,
-  height,
-  color,
-}: {
-  seed: string;
-  width: number;
-  height: number;
-  color?: string;
-}) {
-  const tone = useTone();
-  const spacing = Math.max(3.4, Math.min(width, height) / 26);
-  return (
-    <Svg width={width} height={height}>
-      <Path
-        d={printed(seed, width, height, spacing)}
-        stroke={color ?? tone.print}
-        strokeWidth={Math.max(1.1, spacing * 0.2)}
-        fill="none"
-      />
-    </Svg>
-  );
-});
-
-/** a cover with soft corners, or a print where there is none. */
+/** a cover with soft corners, or its mark where there is none. */
 export const Art = memo(function Art({
   url,
   seed,
@@ -80,6 +32,7 @@ export const Art = memo(function Art({
   style,
 }: {
   url: string | null;
+  /** its name, which its mark is drawn from where there is no picture. */
   seed: string;
   size: number;
   /** people are round. */
@@ -111,11 +64,46 @@ export const Art = memo(function Art({
           style={{ width: size, height: size }}
         />
       ) : (
-        <Print seed={seed} width={size} height={size} />
+        <Marked name={seed} size={size} />
       )}
     </View>
   );
 });
+
+/** a mark on a ground of its own colour. */
+function Marked({ name, size }: { name: string; size: number }) {
+  const own = toned(fieldFor(name), 'raised', useDark());
+  return (
+    <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: own.ground }}>
+      <Mark seed={name} size={size * 0.48} inks={own.mark} />
+    </View>
+  );
+}
+
+/** a picture far out of focus and shaded, which lights what stands on it.
+ *  white words read on it whatever the picture. */
+export const Light = memo(function Light({ url }: { url: string }) {
+  const shade = useShade(url);
+  return (
+    <View pointerEvents="none" style={[StyleSheet.absoluteFill, { overflow: 'hidden' }]}>
+      <Blurred url={url} />
+      <View style={[StyleSheet.absoluteFill, { backgroundColor: '#000', opacity: shade }]} />
+    </View>
+  );
+});
+
+const Blurred = ({ url }: { url: string }) => (
+  <Image
+    source={url}
+    recyclingKey={url}
+    transition={200}
+    contentFit="cover"
+    blurRadius={24}
+    accessible={false}
+    // larger than its frame, so the blur has no edge inside it.
+    style={[StyleSheet.absoluteFill, { transform: [{ scale: 1.25 }] }]}
+  />
+);
 
 // a straight fade shows its own edge, so this one eases in and out.
 const EASED = [0, 0.03, 0.12, 0.28, 0.5, 0.72, 0.88, 0.97, 1];
@@ -147,53 +135,54 @@ export function Melt({
   );
 }
 
-/** artwork that runs to the edges and melts into the ground beneath it. */
-export function MeltedArt({
+const SHARP: readonly Stop[] = [
+  [0.4, 1],
+  [0.5, 0.86],
+  [0.62, 0.36],
+  [0.74, 0],
+];
+
+/** artwork that runs to the page's edges. it goes out of focus towards its
+ *  foot, and only then gives way to the ground. */
+export function DeepArt({
   url,
-  seed,
+  small,
+  name,
   width,
   height,
-  from = 0.42,
 }: {
   url: string | null;
-  seed: string;
+  /** a smaller copy of it, which is all a blur needs. */
+  small: string | null;
+  name: string;
   width: number;
   height: number;
-  /** where the melting starts, as a share of the height. */
-  from?: number;
 }) {
   const tone = useTone();
+  if (!url) return <Strewn seed={name} width={width} height={height} inks={tone.faint} />;
   return (
     <View style={{ width, height, overflow: 'hidden' }} pointerEvents="none">
-      {url ? (
-        // drawn a little large, so a border printed on the sleeve never shows.
-        <Image
-          source={url}
-          recyclingKey={url}
-          transition={240}
-          contentFit="cover"
-          contentPosition="top"
-          accessible={false}
-          style={[StyleSheet.absoluteFill, { transform: [{ scale: 1.05 }] }]}
-        />
-      ) : (
-        <Print seed={seed} width={width} height={height} />
-      )}
+      <Blurred url={small ?? url} />
+      <Fading stops={SHARP} style={StyleSheet.absoluteFill}>
+        <Bled url={url} />
+      </Fading>
       <Melt
         color={tone.ground}
-        style={{ position: 'absolute', left: 0, right: 0, top: height * from, height: height * (0.93 - from) }}
-      />
-      {/* the name stands here, so nothing of the picture is left under it. */}
-      <View
-        style={{
-          position: 'absolute',
-          left: 0,
-          right: 0,
-          top: Math.floor(height * 0.93) - 1,
-          bottom: -1,
-          backgroundColor: tone.ground,
-        }}
+        style={{ position: 'absolute', left: 0, right: 0, bottom: -1, height: height * 0.42 }}
       />
     </View>
   );
 }
+
+/** drawn a little large, so a border printed on the sleeve never shows. */
+export const Bled = ({ url }: { url: string }) => (
+  <Image
+    source={url}
+    recyclingKey={url}
+    transition={240}
+    contentFit="cover"
+    contentPosition="top"
+    accessible={false}
+    style={[StyleSheet.absoluteFill, { transform: [{ scale: 1.05 }] }]}
+  />
+);

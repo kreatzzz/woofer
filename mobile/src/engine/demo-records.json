@@ -74,7 +74,8 @@
     187,
     83,
     78
-   ]
+   ],
+   "bright": 0.343
   },
   {
    "name": "Mordechai",
@@ -115,7 +116,8 @@
     203,
     147,
     106
-   ]
+   ],
+   "bright": 0.512
   },
   {
    "name": "All Melody",
@@ -156,7 +158,8 @@
     128,
     83,
     67
-   ]
+   ],
+   "bright": 0.505
   },
   {
    "name": "Sometimes I Might Be Introvert",
@@ -197,7 +200,8 @@
     174,
     113,
     4
-   ]
+   ],
+   "bright": 0.281
   },
   {
    "name": "Promises",
@@ -238,7 +242,8 @@
     220,
     220,
     213
-   ]
+   ],
+   "bright": 0.92
   },
   {
    "name": "Immunity",
@@ -279,7 +284,8 @@
     141,
     80,
     78
-   ]
+   ],
+   "bright": 0.067
   },
   {
    "name": "Untitled (Black Is)",
@@ -320,7 +326,8 @@
     13,
     12,
     11
-   ]
+   ],
+   "bright": 0.01
   },
   {
    "name": "There Is Love in You",
@@ -361,7 +368,8 @@
     146,
     100,
     44
-   ]
+   ],
+   "bright": 0.315
   },
   {
    "name": "Parsley, Sage, Rosemary and Thyme",
@@ -402,7 +410,8 @@
     169,
     147,
     95
-   ]
+   ],
+   "bright": 0.289
   }
  ],
  "podcasts": [
@@ -508,7 +517,8 @@
     213,
     120,
     124
-   ]
+   ],
+   "bright": 1.0
   },
   {
    "name": "Song Exploder",
@@ -558,7 +568,8 @@
     230,
     166,
     33
-   ]
+   ],
+   "bright": 0.324
   },
   {
    "name": "The Rest Is History",
@@ -608,7 +619,8 @@
     135,
     41,
     71
-   ]
+   ],
+   "bright": 0.831
   },
   {
    "name": "Darknet Diaries",
@@ -658,7 +670,8 @@
     200,
     22,
     21
-   ]
+   ],
+   "bright": 0.686
   }
  ]
 }

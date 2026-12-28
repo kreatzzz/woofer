@@ -51,7 +51,7 @@ pub fn dialog(app: &mut App, ui: &mut egui::Ui) {
     foot(app, ui, &release);
 }
 
-/// The version over a print drawn from its number, so no two releases look
+/// The version over a mark drawn from its number, so no two releases look
 /// the same.
 fn banner(ui: &mut egui::Ui, palette: &Palette, release: &Release) {
     let (slot, _) = ui.allocate_exact_size(vec2(ui.available_width(), 92.0), Sense::hover());
@@ -59,18 +59,17 @@ fn banner(ui: &mut egui::Ui, palette: &Palette, release: &Release) {
         slot.min - vec2(MARGIN, MARGIN),
         pos2(slot.right() + MARGIN, slot.bottom()),
     );
-    // the dialog clips to its own padding, which the print runs through.
+    // the dialog clips to its own padding, which the marks run through.
     let painter = ui
         .painter()
         .with_clip_rect(face.intersect(ui.ctx().content_rect()));
-    theme::paint_print(
+    let corner = f32::from(theme::RADIUS_PANE + 4);
+    theme::paint_strewn(
         &painter,
-        face.shrink2(vec2(1.0, 1.0)),
-        f32::from(theme::RADIUS_PANE + 3),
+        face,
+        corner,
         &release.version,
-        palette.print_ink().gamma_multiply(1.6),
-        8.0,
-        |_, y| 1.15 - y * 1.25,
+        palette.faint_mark(),
     );
     let title = format!("Woofer {}", release.version);
     let title = theme::title_galley(&painter, &title, 34.0, palette.text, slot.width(), 1);

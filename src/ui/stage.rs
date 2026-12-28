@@ -72,15 +72,8 @@ fn contents(app: &mut App, ui: &mut egui::Ui, rect: Rect, rise: f32) {
     let palette = app.palette;
     ui.painter().rect_filled(rect, 0.0, palette.window);
     let Some(now) = app.now_playing() else {
-        theme::paint_print(
-            ui.painter(),
-            rect,
-            0.0,
-            "Nothing playing",
-            palette.print_ink(),
-            14.0,
-            |_, y| 1.2 - y,
-        );
+        let inks = palette.faint_mark();
+        theme::paint_strewn(ui.painter(), rect, 0.0, "Nothing playing", inks);
         let ink = palette.accent;
         let message =
             theme::title_galley(ui.painter(), "Nothing playing", 44.0, ink, rect.width(), 1);
@@ -125,23 +118,21 @@ fn contents(app: &mut App, ui: &mut egui::Ui, rect: Rect, rise: f32) {
         ),
         vec2(across, size),
     );
+    widgets::paint_light(ui, app, art, &now.title, rect, 0.0);
     // it swells a little while the song plays and settles when it pauses.
     let swell = ui
         .ctx()
         .animate_bool_with_time(egui::Id::new("stage-playing"), now.playing, 0.6);
     let zoom = 1.0 + 0.04 * (1.0 - (1.0 - swell).powi(3));
     if widgets::paint_art(ui, art, frame, CornerRadius::ZERO, zoom) {
-        melt(ui, frame, palette.window, split);
+        widgets::paint_unfocus(ui, app, art, frame, zoom, 0.6, Melt::Right);
+        if split < 1.0 {
+            widgets::paint_unfocus(ui, app, art, frame, zoom, 0.6, Melt::Left);
+        }
+        widgets::paint_unfocus(ui, app, art, frame, zoom, 0.52, Melt::Down);
+        melt(ui, app, art, rect, frame, split);
     } else {
-        theme::paint_print(
-            ui.painter(),
-            rect,
-            0.0,
-            &now.uri,
-            palette.print_ink(),
-            14.0,
-            |x, y| (1.3 - y * 1.3) * (1.2 - x),
-        );
+        theme::paint_strewn(ui.painter(), frame, 0.0, &now.title, palette.faint_mark());
     }
 
     song(app, ui, &now, controls);
@@ -152,27 +143,25 @@ fn contents(app: &mut App, ui: &mut egui::Ui, rect: Rect, rise: f32) {
         pos2(rect.right() - side, rect.bottom()),
     );
     if split > 0.0 && words.width() > 200.0 {
-        lyrics(app, ui, words, split);
+        lyrics(app, ui, art, rect, words, split);
     }
 }
 
-/// Dissolves the artwork's foot and its free edges into the field.
-fn melt(ui: &egui::Ui, art: Rect, ground: Color32, split: f32) {
-    let painter = ui.painter();
+/// Lets the artwork's foot and its free edges go into the light it casts.
+fn melt(ui: &egui::Ui, app: &mut App, url: Option<&str>, lit: Rect, art: Rect, split: f32) {
     let mut foot = art;
-    foot.min.y += art.height() * 0.5;
+    foot.min.y += art.height() * 0.66;
     foot.max.y += 0.5;
-    widgets::paint_melt(painter, foot, ground, Melt::Down);
+    widgets::dissolve(ui, app, url, lit, foot, Melt::Down, 1.0);
     let mut right = art;
-    right.min.x += art.width() * 0.6;
+    right.min.x += art.width() * 0.7;
     right.max.x += 0.5;
-    widgets::paint_melt(painter, right, ground, Melt::Right);
+    widgets::dissolve(ui, app, url, lit, right, Melt::Right, 1.0);
     if split < 1.0 {
         let mut left = art;
-        left.max.x -= art.width() * 0.6;
+        left.max.x -= art.width() * 0.7;
         left.min.x -= 0.5;
-        let ground = ground.gamma_multiply(1.0 - split);
-        widgets::paint_melt(painter, left, ground, Melt::Left);
+        widgets::dissolve(ui, app, url, lit, left, Melt::Left, 1.0 - split);
     }
 }
 
@@ -182,14 +171,8 @@ fn close(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
         rect.min + vec2(24.0, 13.0 + theme::titlebar_inset(ui.ctx())),
         Vec2::splat(46.0),
     );
-    let mut ui = ui.new_child(
-        UiBuilder::new()
-            .id_salt("stage-close")
-            .max_rect(at)
-            .layout(Layout::centered_and_justified(egui::Direction::LeftToRight)),
-    );
-    let icon = Icon::ChevronDown;
-    if theme::overlay_button(&mut ui, &palette, icon, 46.0, true, "Close (Esc)").clicked() {
+    let (icon, ink) = (Icon::ChevronDown, palette.text);
+    if round(ui, &palette, at.center(), icon, ink, "Close (Esc)").clicked() {
         app.actions.push(Action::ToggleStage);
     }
 }
@@ -409,8 +392,7 @@ fn round(
 }
 
 /// The words, large, dissolving at the top and foot of the window.
-fn lyrics(app: &mut App, ui: &mut egui::Ui, rect: Rect, split: f32) {
-    let ground = app.palette.window;
+fn lyrics(app: &mut App, ui: &mut egui::Ui, art: Option<&str>, lit: Rect, rect: Rect, split: f32) {
     let top = 13.0 + theme::titlebar_inset(ui.ctx());
     let caption = super::caption_width(ui.ctx());
     let mut words = ui.new_child(
@@ -422,13 +404,17 @@ fn lyrics(app: &mut App, ui: &mut egui::Ui, rect: Rect, split: f32) {
     words.multiply_opacity(split);
     // the type grows with the window.
     let size = (rect.height() / 22.0).clamp(28.0, 46.0);
+    // words scroll out through the soft edge; a message starts clear of it.
+    if !matches!(app.lyrics, Loadable::Loaded(Some(_))) {
+        words.add_space(34.0);
+    }
     super::lyrics::contents(app, &mut words, size);
     let head = rect.with_min_y(rect.top() + top + 60.0);
     let head = head.with_max_y(head.top() + 34.0);
-    widgets::paint_melt(ui.painter(), head, ground, Melt::Up);
+    widgets::dissolve(ui, app, art, lit, head, Melt::Up, 1.0);
     let mut foot = rect;
     foot.min.y = rect.bottom() - 150.0;
-    widgets::paint_melt(ui.painter(), foot, ground, Melt::Down);
+    widgets::dissolve(ui, app, art, lit, foot, Melt::Down, 1.0);
 
     let toggles = Rect::from_min_size(
         rect.min + vec2(0.0, top),

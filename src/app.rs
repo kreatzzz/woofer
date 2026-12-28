@@ -287,6 +287,8 @@ pub struct App {
     /// it is.
     asked_private: Option<String>,
     pub accents: HashMap<String, Color32>,
+    /// covers far out of focus, and how much of their light to keep.
+    softs: HashMap<String, crate::images::Soft>,
     accent_pending: HashSet<String>,
 
     pub dialog: Option<Dialog>,
@@ -548,6 +550,7 @@ impl App {
             playlist_undo: None,
             asked_private: None,
             accents: HashMap::new(),
+            softs: HashMap::new(),
             accent_pending: HashSet::new(),
             dialog: None,
             show_queue_panel: session.queue_open.unwrap_or(false),
@@ -1025,6 +1028,12 @@ impl App {
         self.tint_for(url).unwrap_or(Color32::from_gray(90))
     }
 
+    /// A cover far out of focus. None until it has been looked at.
+    pub fn soft(&mut self, url: &str) -> Option<&crate::images::Soft> {
+        self.tint_for(url)?;
+        self.softs.get(url)
+    }
+
     /// The colour of what is playing: the player wears it everywhere, and
     /// pages without a colour of their own take a trace of it.
     pub fn playing_hue(&mut self) -> Color32 {
@@ -1082,9 +1091,10 @@ impl App {
                     self.handle_remote_volume(&device_id, volume);
                 }
                 Event::Api(response) => self.handle_api(*response),
-                Event::Accent { url, color } => {
+                Event::Accent { url, color, soft } => {
                     self.accent_pending.remove(&url);
                     let [r, g, b] = color;
+                    self.softs.insert(url.clone(), soft);
                     self.accents.insert(url, Color32::from_rgb(r, g, b));
                 }
                 Event::Error(message) => self.toast_error(message),

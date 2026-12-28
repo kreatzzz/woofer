@@ -145,7 +145,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, page: Page) {
                         pick_image(&album.images, 300),
                         &album.name,
                         &subtitle,
-                        false,
+                        widgets::Kind::Record,
                         Some(&album.uri),
                     )
                     .menu(app, &album.uri, &album.name);
@@ -195,7 +195,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, page: Page) {
                         pick_image(&artist.images, 300),
                         &artist.name,
                         "Artist",
-                        true,
+                        widgets::Kind::Person,
                         Some(&artist.uri),
                     )
                     .menu(app, &artist.uri, &artist.name);
@@ -253,7 +253,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, page: Page) {
                         pick_image(&show.images, 300),
                         &show.name,
                         &show.publisher,
-                        false,
+                        widgets::Kind::Record,
                         None,
                     )
                     .menu(app, &show.uri, &show.name);
@@ -376,7 +376,8 @@ fn playlists(app: &mut App, ui: &mut egui::Ui, look: &Look) {
     widgets::grid(ui, |ui| {
         for (image, name, subtitle, page, uri) in entries {
             let image = image.as_deref();
-            let card = widgets::card(ui, app, image, &name, &subtitle, false, uri.as_deref());
+            let kind = widgets::Kind::Playlist;
+            let card = widgets::card(ui, app, image, &name, &subtitle, kind, uri.as_deref());
             let card = match &uri {
                 Some(uri) => card.menu(app, uri, &name),
                 None => card,
