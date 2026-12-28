@@ -12,36 +12,33 @@ import { useTone } from './tone';
 
 export const GUTTER = 20;
 
-/** three bars that move while a song sounds, and rest when it doesn't. */
-// three heights at rest, or a paused song would look like a menu of dots.
-const BARS = [
-  { ms: 520, rest: 0.5 },
-  { ms: 760, rest: 0.95 },
-  { ms: 610, rest: 0.68 },
-];
-
+/** a speaker cone, the dog's muzzle, beside whatever is playing. it breathes
+ *  while there is sound. */
 export function Sounding({ playing, color }: { playing: boolean; color: string }) {
-  return (
-    <View style={{ width: 16, height: 14, flexDirection: 'row', gap: 2.5, alignItems: 'center' }}>
-      {BARS.map(({ ms, rest }) => (
-        <SoundingBar key={ms} ms={ms} rest={rest} playing={playing} color={color} />
-      ))}
-    </View>
-  );
-}
-
-function SoundingBar({ ms, rest, playing, color }: { ms: number; rest: number; playing: boolean; color: string }) {
   const still = useReducedMotion();
-  const reach = useSharedValue(rest);
+  const cone = useSharedValue(1);
   useEffect(() => {
     if (playing && !still) {
-      reach.set(0.3);
-      reach.set(withRepeat(withTiming(1, { duration: ms, easing: Easing.inOut(Easing.sin) }), -1, true));
-    } else reach.set(withTiming(rest, { duration: 160 }));
-    return () => cancelAnimation(reach);
-  }, [playing, still, ms, rest, reach]);
-  const style = useAnimatedStyle(() => ({ transform: [{ scaleY: reach.get() }] }));
-  return <Animated.View style={[{ width: 3.6, height: 14, borderRadius: 2, backgroundColor: color }, style]} />;
+      cone.set(withRepeat(withTiming(1.5, { duration: 620, easing: Easing.inOut(Easing.sin) }), -1, true));
+    } else cone.set(withTiming(1, { duration: 160 }));
+    return () => cancelAnimation(cone);
+  }, [playing, still, cone]);
+  const style = useAnimatedStyle(() => ({ transform: [{ scale: cone.get() }] }));
+  return (
+    <View
+      style={{
+        width: 17,
+        height: 17,
+        borderRadius: 9,
+        borderWidth: 2.4,
+        borderColor: color,
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
+      <Animated.View style={[{ width: 5, height: 5, borderRadius: 2.5, backgroundColor: color }, style]} />
+    </View>
+  );
 }
 
 function Explicit() {

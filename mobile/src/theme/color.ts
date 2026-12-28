@@ -125,7 +125,7 @@ export function toned(source: Rgb, depth: Depth, dark: boolean): Palette {
     onAccent: css(dark ? tone(0.25, 0.07) : tone(0.985, 0.01)),
     overlay: css(dark ? tone(l + 0.075, c * 1.02) : tone(0.99, 0.008)),
     mark: [css(accent), css(mix(accent, ground, 0.38)), css(mix(accent, text, 0.5))],
-    faint: [css(mix(accent, ground, 0.72)), css(mix(accent, ground, 0.8)), css(mix(accent, ground, 0.86))],
+    faint: [css(mix(accent, ground, 0.82)), css(mix(accent, ground, 0.87)), css(mix(accent, ground, 0.91))],
   };
   made.set(key, palette);
   return palette;

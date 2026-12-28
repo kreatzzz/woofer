@@ -178,7 +178,7 @@ impl Palette {
 
     /// The same three, sunk most of the way into the page.
     pub fn faint_mark(&self) -> [Color32; 3] {
-        [0.72, 0.80, 0.86].map(|sunk| self.accent.lerp_to_gamma(self.window, sunk))
+        [0.82, 0.87, 0.91].map(|sunk| self.accent.lerp_to_gamma(self.window, sunk))
     }
 }
 

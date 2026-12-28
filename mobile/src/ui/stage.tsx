@@ -24,11 +24,14 @@ import { On, usePlayingPalette, useTone } from './tone';
 
 // where the picture gives way to the light it casts.
 const PICTURE: readonly Stop[] = [
-  [0.5, 1],
-  [0.64, 0.84],
-  [0.8, 0.32],
-  [0.96, 0],
+  [0.56, 1],
+  [0.7, 0.84],
+  [0.86, 0.32],
+  [1, 0],
 ];
+
+// keeps the buttons over the cover in sight on a busy one.
+const SHADE = { borderRadius: 22, backgroundColor: 'rgba(0, 0, 0, 0.34)' } as const;
 
 /** the full player. it is dark in either theme, like the room it is for. */
 export function Stage() {
@@ -103,7 +106,7 @@ function Playing({ now }: { now: Now }) {
   const album = song && 'album' in song ? (song.album?.name ?? '') : '';
   const lyrics = useLyrics(words && !now.episode ? { ...now, album } : null);
   // the picture takes what the controls leave, and is cropped a little to do it.
-  const picture = Math.min(width * 1.24, height - controls + 56);
+  const picture = Math.min(width * 1.36, height - controls + 84);
   const room = height - controls - top - 52;
   // a tall screen lets the controls breathe instead of leaving a gap.
   const air = Math.min(1, Math.max(0, (height - top - bottom - 640) / 160));
@@ -137,8 +140,10 @@ function Playing({ now }: { now: Now }) {
           justifyContent: 'space-between',
         }}
       >
-        <IconButton icon="chevron-down" label="Close the player" onPress={closeStage} color="#fff" size={24} />
-        <View style={{ flexDirection: 'row' }}>
+        <View style={SHADE}>
+          <IconButton icon="chevron-down" label="Close the player" onPress={closeStage} color="#fff" size={24} />
+        </View>
+        <View style={[SHADE, { flexDirection: 'row' }]}>
           {words && lyrics.data && !lyrics.data.instrumental ? (
             <IconButton
               icon="globe"

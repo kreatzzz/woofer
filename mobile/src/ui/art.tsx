@@ -159,13 +159,18 @@ export function DeepArt({
   height: number;
 }) {
   const tone = useTone();
-  if (!url) return <Strewn seed={name} width={width} height={height} inks={tone.faint} />;
   return (
     <View style={{ width, height, overflow: 'hidden' }} pointerEvents="none">
-      <Blurred url={small ?? url} />
-      <Fading stops={SHARP} style={StyleSheet.absoluteFill}>
-        <Bled url={url} />
-      </Fading>
+      {url ? (
+        <>
+          <Blurred url={small ?? url} />
+          <Fading stops={SHARP} style={StyleSheet.absoluteFill}>
+            <Bled url={url} />
+          </Fading>
+        </>
+      ) : (
+        <Strewn seed={name} width={width} height={height} inks={tone.faint} />
+      )}
       <Melt
         color={tone.ground}
         style={{ position: 'absolute', left: 0, right: 0, bottom: -1, height: height * 0.42 }}

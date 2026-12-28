@@ -165,6 +165,10 @@ icons, marks, kinds of card and green poster, laid out for a thumb. It lives in
   line is a plain rounded track: the wave and the audio meter are the
   desktop's. The device, the lyrics and the queue share one pill at the foot,
   which drops its icons on the smallest phones.
+- **What plays** has a small speaker cone beside it, the dog's muzzle, which
+  breathes while there is sound.
+- **Names and the clock.** A page's large name slides beneath the bar as it
+  scrolls and a small one takes its place, so neither meets the clock.
 - **Touch.** Pressing shrinks a control slightly and at once. Targets are at
   least 44 points. Swiping down closes the player and the sheets.
 - **Movement.** Springs for what a finger moves, short ease-outs for the rest,

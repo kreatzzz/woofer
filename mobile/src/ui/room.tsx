@@ -104,10 +104,12 @@ export function Room<T>({
         ListFooterComponent={foot}
         ListEmptyComponent={empty}
       />
-      <Bar title={title} from={reach - 40} scrolled={scrolled} />
+      <Bar title={title} from={(round ? top + 56 + portrait(reach) : reach - 74) - top - 44} scrolled={scrolled} />
     </Ground>
   );
 }
+
+const portrait = (reach: number) => Math.min(188, reach * 0.6);
 
 function Head({
   art,
@@ -145,7 +147,7 @@ function Head({
     <View>
       {round ? (
         <View style={{ paddingTop: top + 34, paddingBottom: 22, alignItems: 'center' }}>
-          <Art url={art} seed={title} size={Math.min(188, reach * 0.6)} round />
+          <Art url={art} seed={title} size={portrait(reach)} round />
         </View>
       ) : (
         <Animated.View style={stretch}>
@@ -154,7 +156,7 @@ function Head({
           <Melt
             color={tone.ground}
             up
-            style={{ position: 'absolute', top: 0, left: 0, right: 0, height: top + 44, opacity: 0.8 }}
+            style={{ position: 'absolute', top: 0, left: 0, right: 0, height: top + 52 }}
           />
         </Animated.View>
       )}
@@ -176,19 +178,23 @@ function Head({
   );
 }
 
-/** back, always at hand; the name joins it once the head has scrolled off. */
+/** back, always at hand. the large name slides away beneath the bar, and once
+ *  it has, a small one takes its place. `from` is where the two meet. */
 function Bar({ title, from, scrolled }: { title: string; from: number; scrolled: SharedValue<number> }) {
   const tone = useTone();
   const { top } = useSafeAreaInsets();
-  const shown = useAnimatedStyle(() => ({
-    opacity: interpolate(scrolled.get(), [from - 30, from + 20], [0, 1], Extrapolation.CLAMP),
+  const veil = useAnimatedStyle(() => ({
+    opacity: interpolate(scrolled.get(), [from - 70, from - 24], [0, 1], Extrapolation.CLAMP),
   }));
   const chip = useAnimatedStyle(() => ({
-    opacity: interpolate(scrolled.get(), [from - 30, from + 20], [1, 0], Extrapolation.CLAMP),
+    opacity: interpolate(scrolled.get(), [from - 70, from - 24], [1, 0], Extrapolation.CLAMP),
+  }));
+  const shown = useAnimatedStyle(() => ({
+    opacity: interpolate(scrolled.get(), [from + 14, from + 44], [0, 1], Extrapolation.CLAMP),
   }));
   return (
     <View pointerEvents="box-none" style={{ position: 'absolute', top: 0, left: 0, right: 0 }}>
-      <Animated.View pointerEvents="none" style={[{ position: 'absolute', inset: 0, bottom: -22 }, shown]}>
+      <Animated.View pointerEvents="none" style={[{ position: 'absolute', inset: 0, bottom: -22 }, veil]}>
         <View style={{ height: top + 44, backgroundColor: tone.ground }} />
         <Melt color={tone.ground} up style={{ height: 30, marginTop: -1 }} />
       </Animated.View>
