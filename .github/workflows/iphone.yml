@@ -22,13 +22,8 @@ env:
 
 jobs:
   ios:
-    name: ios (${{ matrix.mac }})
-    runs-on: ${{ matrix.mac }}
-    # GitHub is often short of one kind of Mac or the other.
-    strategy:
-      fail-fast: false
-      matrix:
-        mac: [macos-15, macos-26]
+    # the newest Xcode on macos-15 is 26.3, which can't compile Expo 58.
+    runs-on: macos-26
     timeout-minutes: 90
     defaults:
       run:
@@ -92,7 +87,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: woofer-ios-simulator-${{ matrix.mac }}
+          name: woofer-ios-simulator
           path: |
             mobile/out/*
             mobile/xcodebuild.log
