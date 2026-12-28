@@ -1,4 +1,3 @@
-import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { memo } from 'react';
 import { type StyleProp, StyleSheet, View, type ViewStyle } from 'react-native';
@@ -6,6 +5,7 @@ import { useShade } from '@/library/queries';
 import { fieldFor, toned } from '@/theme/color';
 import { Fading, type Stop } from './fading';
 import { Mark, Strewn } from './mark';
+import { Picture } from './picture';
 import { useDark, useTone } from './tone';
 
 /** joins points with curves through their midpoints, so a few of them make a
@@ -55,12 +55,10 @@ export const Art = memo(function Art({
       ]}
     >
       {url ? (
-        <Image
+        <Picture
           source={url}
-          recyclingKey={url}
           transition={160}
           contentFit="cover"
-          accessible={false}
           style={{ width: size, height: size }}
         />
       ) : (
@@ -93,13 +91,11 @@ export const Light = memo(function Light({ url }: { url: string }) {
 });
 
 const Blurred = ({ url }: { url: string }) => (
-  <Image
+  <Picture
     source={url}
-    recyclingKey={url}
     transition={200}
     contentFit="cover"
     blurRadius={24}
-    accessible={false}
     // larger than its frame, so the blur has no edge inside it.
     style={[StyleSheet.absoluteFill, { transform: [{ scale: 1.25 }] }]}
   />
@@ -181,13 +177,11 @@ export function DeepArt({
 
 /** drawn a little large, so a border printed on the sleeve never shows. */
 export const Bled = ({ url }: { url: string }) => (
-  <Image
+  <Picture
     source={url}
-    recyclingKey={url}
     transition={240}
     contentFit="cover"
     contentPosition="top"
-    accessible={false}
     style={[StyleSheet.absoluteFill, { transform: [{ scale: 1.05 }] }]}
   />
 );

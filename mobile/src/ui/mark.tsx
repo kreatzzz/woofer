@@ -48,16 +48,14 @@ export const Mark = memo(function Mark({ seed, size, inks }: { seed: string; siz
   );
 });
 
-// large ones run off the edges, smaller ones stand further in.
+// large ones run off the edges, smaller ones stand further in, and all of
+// them clear of the name at the foot.
 const PLACES = [
   [0.04, 0.1, 0.27],
   [0.52, 0.03, 0.15],
   [0.93, 0.15, 0.3],
-  [0.24, 0.4, 0.15],
-  [0.72, 0.42, 0.2],
-  [0.03, 0.72, 0.2],
-  [0.46, 0.78, 0.25],
-  [0.95, 0.8, 0.21],
+  [0.24, 0.42, 0.15],
+  [0.7, 0.46, 0.2],
 ] as const;
 
 /** a mark strewn over a page of its own. */

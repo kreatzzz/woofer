@@ -31,7 +31,7 @@ const PICTURE: readonly Stop[] = [
 ];
 
 // keeps the buttons over the cover in sight on a busy one.
-const SHADE = { borderRadius: 22, backgroundColor: 'rgba(0, 0, 0, 0.34)' } as const;
+const SHADE = { borderRadius: 22, backgroundColor: 'rgba(66, 62, 60, 0.55)' } as const;
 
 /** the full player. it is dark in either theme, like the room it is for. */
 export function Stage() {
@@ -95,13 +95,13 @@ export function Stage() {
 
 function Playing({ now }: { now: Now }) {
   const tone = useTone();
-  const { width, height } = useWindowDimensions();
+  const { width, height, fontScale } = useWindowDimensions();
   const { top, bottom } = useSafeAreaInsets();
   const [words, setWords] = useState(false);
   const [translating, setTranslating] = useState(false);
   const [controls, setControls] = useState(400);
   const inner = Math.min(width - 48, 480);
-  const small = inner < 310;
+  const small = inner / Math.min(fontScale, 1.2) < 310;
   const song = usePlayer((s) => s.song);
   const album = song && 'album' in song ? (song.album?.name ?? '') : '';
   const lyrics = useLyrics(words && !now.episode ? { ...now, album } : null);

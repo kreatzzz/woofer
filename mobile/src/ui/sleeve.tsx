@@ -230,6 +230,10 @@ export function Feature({
   // a small phone gives the name the room it needs to stay in one piece.
   const small = width < 300;
   const cover = Math.min(178, width * (small ? 0.4 : 0.47));
+  // the longest word sets how large the name can stand.
+  const longest = Math.max(...title.split(/\s+/).map((word) => word.length));
+  const fits = (width - cover - 46) / (longest * 0.58 * window.fontScale);
+  const size = Math.max(15, Math.min(small ? 21 : 25, fits));
   return (
     <On palette={palette}>
       <Press
@@ -255,7 +259,7 @@ export function Feature({
             <Text kind="small" ink="secondary">
               {eyebrow}
             </Text>
-            <Text kind="title" numberOfLines={3} style={small ? { fontSize: 21, lineHeight: 25 } : { fontSize: 25, lineHeight: 29 }}>
+            <Text kind="title" numberOfLines={3} style={{ fontSize: size, lineHeight: size * 1.17 }}>
               {title}
             </Text>
             <Line kind="meta" ink="secondary">

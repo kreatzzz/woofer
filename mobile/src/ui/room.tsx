@@ -134,7 +134,6 @@ function Head({
   details?: ReactNode;
   actions?: ReactNode;
 }) {
-  const tone = useTone();
   const { top } = useSafeAreaInsets();
   // pulled down, the picture grows from its foot instead of leaving a gap.
   const stretch = useAnimatedStyle(() => ({
@@ -152,12 +151,6 @@ function Head({
       ) : (
         <Animated.View style={stretch}>
           <DeepArt url={art} small={small} name={title || seed} width={width} height={reach} />
-          {/* the clock has to stay readable on any record. */}
-          <Melt
-            color={tone.ground}
-            up
-            style={{ position: 'absolute', top: 0, left: 0, right: 0, height: top + 52 }}
-          />
         </Animated.View>
       )}
       <View style={{ paddingHorizontal: GUTTER, marginTop: round ? 0 : -74, gap: 6, paddingBottom: 14 }}>
@@ -194,7 +187,18 @@ function Bar({ title, from, scrolled }: { title: string; from: number; scrolled:
   }));
   return (
     <View pointerEvents="box-none" style={{ position: 'absolute', top: 0, left: 0, right: 0 }}>
-      <Animated.View pointerEvents="none" style={[{ position: 'absolute', inset: 0, bottom: -22 }, veil]}>
+      {/* the clock has to stay readable on any record, wherever it is scrolled. */}
+      <Melt
+        color={tone.ground}
+        up
+        style={{ position: 'absolute', top: 0, left: 0, right: 0, height: top + 52 }}
+      />
+      {/* faded as one piece, or its two parts would show a seam. */}
+      <Animated.View
+        needsOffscreenAlphaCompositing
+        pointerEvents="none"
+        style={[{ position: 'absolute', inset: 0, bottom: -22 }, veil]}
+      >
         <View style={{ height: top + 44, backgroundColor: tone.ground }} />
         <Melt color={tone.ground} up style={{ height: 30, marginTop: -1 }} />
       </Animated.View>
